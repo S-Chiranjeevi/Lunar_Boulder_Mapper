@@ -11,11 +11,11 @@ interface JobStatusPanelProps {
 
 const STATUS_BADGES: Record<JobStatus, { label: string; classes: string }> = {
   queued: {
-    label: 'Queued',
+    label: 'Waiting',
     classes: 'bg-slate-800 text-slate-200 border-slate-600/60',
   },
   running: {
-    label: 'Running Detector',
+    label: 'Running',
     classes: 'bg-sky-950/70 text-sky-300 border-sky-500/40',
   },
   completed: {
@@ -35,27 +35,18 @@ export function JobStatusPanel({
   onOpenAnalysis,
   onRetryPoll,
 }: JobStatusPanelProps) {
-  const progressPct =
-    job?.status === 'completed'
-      ? 100
-      : job?.status === 'running'
-        ? 65
-        : job?.status === 'queued'
-          ? 25
-          : 0;
-
   return (
     <section className="ms-panel p-5 flex flex-col gap-4" aria-labelledby="job-status-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="text-[11px] font-mono uppercase tracking-wider text-sky-400">
-            Step 3 · Processing Status
+            RECENT RUN
           </div>
           <h2 id="job-status-heading" className="text-base font-semibold text-slate-50 mt-0.5">
-            Screening Progress &amp; Map Handoff
+            Screening status
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Monitor background detection and open the interactive 2D Leaflet risk map.
+            Follow the run and open its map when results are ready.
           </p>
         </div>
 
@@ -123,12 +114,11 @@ export function JobStatusPanel({
       {job && (
         <div className="ms-panel-elevated p-4 flex flex-col gap-3.5">
           {job.status !== 'failed' && (
-            <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div className="w-full h-1 rounded-full bg-slate-800/90 overflow-hidden" role="status" aria-label={`Screening ${job.status}`}>
               <div
                 className={`h-full transition-all duration-500 ${
-                  job.status === 'completed' ? 'bg-emerald-400' : 'bg-sky-400 animate-pulse'
+                  job.status === 'completed' ? 'bg-emerald-400 w-full' : 'ms-progress-indeterminate bg-sky-400/80'
                 }`}
-                style={{ width: `${progressPct}%` }}
               />
             </div>
           )}

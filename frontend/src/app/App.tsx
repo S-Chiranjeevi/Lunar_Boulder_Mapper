@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PlugZap, Server } from 'lucide-react';
+import { Compass, PlugZap, Server } from 'lucide-react';
 import {
   ApiError,
   getJobResults,
@@ -218,7 +218,35 @@ export function App() {
         onOpenApiModal={() => setApiModalOpen(true)}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5">
+      <main className="ms-page flex-1 max-w-screen-2xl w-full mx-auto px-4 sm:px-7 py-7 flex flex-col gap-6">
+        <section className="ms-page-intro" aria-labelledby="page-title">
+          <div className="ms-page-intro-copy">
+            <div className="ms-eyebrow"><span /> LUNAR SURFACE / FIELD SCREENING</div>
+            <h2 id="page-title">
+              {route === 'workspace' ? <>Read the ground<br className="hidden sm:block" /> before you commit.</> : <>A closer look<br className="hidden sm:block" /> at this surface.</>}
+            </h2>
+            <p>
+              {route === 'workspace'
+                ? 'Inspect LRO camera imagery for boulder candidates, then review a transparent, pixel-aware risk screen.'
+                : 'Review model candidates and configurable risk cells in the image’s native frame.'}
+            </p>
+          </div>
+          <div className="ms-method-note">
+            <span className="ms-method-mark"><Compass aria-hidden="true" /></span>
+            <div>
+              <strong>Evidence first</strong>
+              <p>Unknown scale or coverage stays uncertain. No lunar position is inferred from pixels alone.</p>
+            </div>
+          </div>
+          <div className="ms-intro-meta" aria-label="Screening workflow">
+            <span><b>01</b> LROC NAC imagery</span>
+            <i />
+            <span><b>02</b> Boulder candidates</span>
+            <i />
+            <span><b>03</b> Risk-cell review</span>
+          </div>
+        </section>
+
         {apiConnected === false && (
           <div className="ms-panel border-amber-500/35 bg-amber-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -230,13 +258,11 @@ export function App() {
                   Connect your MoonSafe FastAPI backend
                 </p>
                 <p className="text-xs text-amber-200/80 mt-0.5">
-                  This static Vercel frontend needs a running FastAPI URL (set{' '}
-                  <code className="font-mono text-amber-100">VITE_API_BASE_URL</code> in Vercel or paste
-                  your backend URL now).
+                  The image preview works locally in this browser. Connect the FastAPI service to upload images and run screening.
                 </p>
               </div>
             </div>
-            <button
+              <button
               type="button"
               onClick={() => setApiModalOpen(true)}
               className="ms-btn-primary text-xs shrink-0"

@@ -57,6 +57,14 @@ export function AnalysisView({
   const imageId = selectedImage?.image_id ?? job?.image_id ?? '';
   const hasLunarTransform =
     selectedImage?.coordinate_frame === 'lunar_local_m' && selectedImage?.image_to_lunar !== null;
+  const hasGroundScale =
+    selectedImage?.gsd_x_m_per_px !== null &&
+    selectedImage?.gsd_x_m_per_px !== undefined &&
+    selectedImage?.gsd_x_m_per_px > 0 &&
+    selectedImage?.gsd_y_m_per_px !== null &&
+    selectedImage?.gsd_y_m_per_px !== undefined &&
+    selectedImage?.gsd_y_m_per_px > 0;
+  const hasValidCoverage = selectedImage?.coverage === 'valid';
 
   const riskCounts = results
     ? results.risk_grid.cells.reduce(
@@ -165,6 +173,23 @@ export function AnalysisView({
             <strong>Lunar location not verified.</strong> No trusted{' '}
             <code>image_to_lunar</code> transform was supplied, so positions remain strictly in{' '}
             <code>image_px</code> (never Earth longitude/latitude or standard GeoJSON).
+          </div>
+        </div>
+      )}
+
+      {results && selectedImage && (!hasGroundScale || !hasValidCoverage) && (
+        <div className="bg-amber-950/30 border border-amber-500/35 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-amber-100">
+          <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div>
+            <strong>Risk regions remain uncertain.</strong>{' '}
+            {[
+              !hasGroundScale ? 'Ground scale (GSD X and Y in metres per pixel) is missing.' : '',
+              !hasValidCoverage ? 'Image coverage is not marked valid.' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}{' '}
+            Add reliable metadata and upload the image again before interpreting safe, caution, or
+            unsafe cells. A lunar transform is separately required to show lunar-local coordinates.
           </div>
         </div>
       )}

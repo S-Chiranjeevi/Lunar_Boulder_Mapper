@@ -95,13 +95,13 @@ export function ImageLibraryPanel({
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-[11px] font-mono uppercase tracking-wider text-sky-400">
-            Step 2 · Scene &amp; Profile
+            SCENES &amp; SCREENING
           </div>
           <h2 id="library-heading" className="text-base font-semibold text-slate-50 mt-0.5">
-            Select Image &amp; Launch Screening
+            Image library
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Pick an uploaded NAC scene, choose vehicle risk thresholds, and run detection.
+            Choose an uploaded scene and a screening profile to begin.
           </p>
         </div>
 

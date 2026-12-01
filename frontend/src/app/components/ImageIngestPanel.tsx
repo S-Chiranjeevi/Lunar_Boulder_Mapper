@@ -119,13 +119,13 @@ export function ImageIngestPanel({ onUploaded }: ImageIngestPanelProps) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-[11px] font-mono uppercase tracking-wider text-sky-400">
-            Step 1 · Imagery Ingest
+            IMAGE INPUT
           </div>
           <h2 id="ingest-heading" className="text-base font-semibold text-slate-50 mt-0.5">
-            Upload LRO LROC NAC Image
+            Add a lunar image
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Supports PNG, JPEG, and 8/16-bit scientific TIFF rasters with optional scale metadata.
+            PNG, JPEG, or scientific TIFF. Add source metadata when available.
           </p>
         </div>
       </div>
@@ -286,6 +286,11 @@ export function ImageIngestPanel({ onUploaded }: ImageIngestPanelProps) {
 
           {showMetadataFields && (
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 ms-panel-elevated p-3.5">
+              <p className="sm:col-span-2 text-[11px] text-amber-200/90">
+                Use values from the image product or a reviewed manifest; do not estimate them. Safe,
+                caution, and unsafe cells need both GSD axes and valid coverage. Lunar-local
+                coordinates additionally need a reliable transform.
+              </p>
               <label className="flex flex-col gap-1 text-xs text-slate-300">
                 <span>Source NAC Product ID</span>
                 <input
