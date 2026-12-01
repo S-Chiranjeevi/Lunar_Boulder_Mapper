@@ -4,10 +4,11 @@ import {
   Download,
   FileJson,
   ImagePlus,
+  Layers,
   Loader2,
+  Orbit,
   Play,
   RefreshCw,
-  Sliders,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -27,10 +28,19 @@ import type {
   ThresholdConfig,
   ThresholdProfile,
 } from '../types/contracts';
+import type { ConsoleCanvasMode } from './FloatingTargetBar';
+
+export type DrawerTab = 'overview' | 'input' | 'thresholds' | 'inspector';
 
 interface TacticalDrawerProps {
+  activeTab: DrawerTab;
+  onChangeTab: (tab: DrawerTab) => void;
+  canvasMode: ConsoleCanvasMode;
+  onSelectCanvasMode: (mode: ConsoleCanvasMode) => void;
+
   images: ImageMetadata[];
   selectedImage: ImageMetadata | null;
+  activeSampleSpec: SampleTileSpec | null;
   onSelectImage: (imageId: string) => void;
   onRefreshImages: () => void;
   imagesLoading: boolean;
@@ -44,6 +54,8 @@ interface TacticalDrawerProps {
   confidenceCutoff: number;
   onChangeConfidenceCutoff: (conf: number) => void;
 
+  totalBoulders: number;
+  safeTerrainPct: number | null;
   activeJob: JobStatusResponse | null;
   isStartingJob: boolean;
   jobStartError: string | null;
@@ -72,8 +84,13 @@ const SAMPLE_MANIFEST = {
 };
 
 export function TacticalDrawer({
+  activeTab,
+  onChangeTab,
+  canvasMode,
+  onSelectCanvasMode,
   images,
   selectedImage,
+  activeSampleSpec,
   onSelectImage,
   onRefreshImages,
   imagesLoading,
@@ -85,6 +102,8 @@ export function TacticalDrawer({
   onChangeThresholds,
   confidenceCutoff,
   onChangeConfidenceCutoff,
+  totalBoulders,
+  safeTerrainPct,
   activeJob,
   isStartingJob,
   jobStartError,
@@ -118,7 +137,6 @@ export function TacticalDrawer({
   const isJobRunning =
     activeJob?.status === 'queued' || activeJob?.status === 'running' || isStartingJob;
 
-  // Derived boulder density per 100 m² from caution count and cell area
   const cellAreaM2 = Math.max(1, thresholds.cell_size_m * thresholds.cell_size_m);
   const densityPer100m2 = Number(
     ((thresholds.caution_boulder_count / cellAreaM2) * 100).toFixed(2),
@@ -145,22 +163,19 @@ export function TacticalDrawer({
     setUploadNotice(null);
     setImageFile(file);
 
-    // For PNG/JPEG, immediately show local raster preview in the 2D HUD
     if (['png', 'jpg', 'jpeg'].includes(ext)) {
       const objectUrl = URL.createObjectURL(file);
       const probe = new Image();
       probe.onload = () => {
         const stem = file.name.replace(/\.[^.]+$/, '') || 'local_nac';
-        const gsdValX = gsdX.trim() ? Number(gsdX) : null;
-        const gsdValY = gsdY.trim() ? Number(gsdY) : null;
         onLocalRasterLoaded(
           {
             image_id: `${stem}_local`,
             source_image_id: sourceImageId.trim() || stem,
             width_px: probe.naturalWidth,
             height_px: probe.naturalHeight,
-            gsd_x_m_per_px: gsdValX,
-            gsd_y_m_per_px: gsdValY,
+            gsd_x_m_per_px: gsdX.trim() ? Number(gsdX) : null,
+            gsd_y_m_per_px: gsdY.trim() ? Number(gsdY) : null,
             coverage: coverage || 'valid',
             coordinate_frame: 'image_px',
             image_to_lunar: null,
@@ -191,10 +206,10 @@ export function TacticalDrawer({
           coverage: 'valid',
         });
         onUploaded(uploaded);
-        setUploadNotice(`Loaded & synced sample "${spec.label}" to FastAPI backend.`);
+        setUploadNotice(`Loaded & synced "${spec.label}" to FastAPI backend.`);
       } else {
         setUploadNotice(
-          `Loaded sample raster "${spec.label}" locally (0 detections — connect FastAPI for YOLO inference).`,
+          `Loaded "${spec.label}" locally (0 detections — connect FastAPI for YOLO inference).`,
         );
       }
     } catch (err) {
@@ -223,13 +238,15 @@ export function TacticalDrawer({
         gsdYMPerPx: gsdY,
         coverage,
       });
-      setUploadNotice(`Ingested "${res.metadata.source_image_id}" (${res.metadata.width_px}×${res.metadata.height_px} px).`);
+      setUploadNotice(
+        `Ingested "${res.metadata.source_image_id}" (${res.metadata.width_px}×${res.metadata.height_px} px).`,
+      );
       onUploaded(res);
     } catch (err) {
       setUploadError(
         err instanceof ApiError
           ? err.status === 404 || err.status === 0 || err.status >= 500
-            ? 'Backend API unavailable here — local raster preview remains active in the 2D HUD.'
+            ? 'Backend API unavailable here — local raster preview remains active in the HUD.'
             : err.message
           : 'Upload failed.',
       );
@@ -250,71 +267,210 @@ export function TacticalDrawer({
     URL.revokeObjectURL(url);
   }
 
+  const tabs: Array<{ key: DrawerTab; label: string }> = [
+    { key: 'overview', label: 'OVERVIEW' },
+    { key: 'input', label: 'INPUT' },
+    { key: 'thresholds', label: 'THRESHOLDS' },
+    { key: 'inspector', label: 'INSPECTOR' },
+  ];
+
   return (
-    <aside className="relative h-full flex flex-col ms-panel hud-reticle overflow-hidden">
-      {/* Drawer Header */}
-      <div className="px-4 py-2.5 border-b border-sky-400/20 flex items-center justify-between gap-2 shrink-0 bg-slate-950/60">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-100">
-            Tactical Control Drawer
-          </span>
+    <aside className="ms-panel hud-reticle h-full flex flex-col overflow-hidden">
+      <div className="hud-reticle-tr-bl absolute inset-0 pointer-events-none" />
+
+      {/* TransitLens-style Header + Close Button */}
+      <div className="px-4 py-3 border-b border-sky-400/20 flex items-center justify-between gap-2 shrink-0 bg-slate-950/60">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-400 to-slate-700 border border-sky-400/50 shadow-[0_0_12px_rgba(56,189,248,0.45)] shrink-0" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-100 truncate">
+              {activeSampleSpec?.label ?? selectedImage?.source_image_id ?? 'LRO NAC Console'}
+            </div>
+            <div className="flex items-center gap-1 mt-0.5">
+              <span className="px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-400/30 font-mono text-[9px] text-sky-300">
+                LRO NAC
+              </span>
+              <span className="px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 font-mono text-[9px] text-slate-300 uppercase">
+                {selectedProfile}
+              </span>
+            </div>
+          </div>
         </div>
+
         <button
           type="button"
           onClick={onCollapse}
-          className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400 hover:text-sky-300 cursor-pointer"
-          title="Collapse Tactical Drawer"
+          className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 hover:text-sky-300 cursor-pointer shrink-0"
+          title="Collapse HUD Drawer"
         >
           <span>HIDE</span>
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Scrollable Sections */}
-      <div className="flex-1 overflow-y-auto hud-scroll p-3.5 flex flex-col gap-4">
-        {/* SECTION 1: Image & Analysis Input */}
-        <section className="flex flex-col gap-2.5" aria-labelledby="drawer-input-heading">
-          <div className="flex items-center justify-between">
-            <h2
-              id="drawer-input-heading"
-              className="text-[11px] font-mono uppercase tracking-wider text-sky-300 font-semibold"
-            >
-              01 // Image &amp; Analysis Input
-            </h2>
+      {/* Compact Tab Bar */}
+      <div className="grid grid-cols-4 border-b border-sky-400/15 bg-slate-950/40 shrink-0 font-mono text-[10px]">
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => onChangeTab(tab.key)}
+            className={`py-2 text-center border-b-2 transition cursor-pointer ${
+              activeTab === tab.key
+                ? 'border-sky-400 text-sky-200 bg-sky-500/10'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto hud-scroll p-3.5 flex flex-col gap-3.5">
+        {activeTab === 'overview' && (
+          <div className="flex flex-col gap-3 hud-animate-in">
+            {/* TransitLens-style Monospace Telemetry Key-Value Table */}
+            <dl className="grid grid-cols-[auto_1fr] gap-y-2 gap-x-3 text-[11px] font-mono border-b border-sky-400/15 pb-3">
+              <dt className="text-slate-400">SCENE ID</dt>
+              <dd className="text-right text-slate-200 truncate">
+                {selectedImage?.image_id ?? 'unselected'}
+              </dd>
+
+              <dt className="text-slate-400">PRODUCT</dt>
+              <dd className="text-right text-slate-200 truncate">
+                {selectedImage?.source_image_id ?? 'LROC NAC'}
+              </dd>
+
+              <dt className="text-slate-400">DIMENSIONS</dt>
+              <dd className="text-right text-sky-300">
+                {selectedImage
+                  ? `${selectedImage.width_px} × ${selectedImage.height_px} px`
+                  : '-- × -- px'}
+              </dd>
+
+              <dt className="text-slate-400">RESOLUTION</dt>
+              <dd className="text-right text-sky-300">
+                {selectedImage?.gsd_x_m_per_px
+                  ? `${selectedImage.gsd_x_m_per_px.toFixed(2)} m/px`
+                  : 'unscaled (null)'}
+              </dd>
+
+              <dt className="text-slate-400">COVERAGE</dt>
+              <dd className="text-right text-slate-200 uppercase">
+                {selectedImage?.coverage ?? 'missing'}
+              </dd>
+
+              <dt className="text-slate-400">COORD FRAME</dt>
+              <dd className="text-right text-slate-200">
+                {selectedImage?.coordinate_frame ?? 'image_px'}
+              </dd>
+
+              <dt className="text-slate-400">BOULDERS</dt>
+              <dd className="text-right text-sky-300 font-semibold">{totalBoulders}</dd>
+
+              <dt className="text-slate-400">SAFE TERRAIN</dt>
+              <dd className="text-right text-emerald-300 font-semibold">
+                {safeTerrainPct !== null ? `${safeTerrainPct.toFixed(1)}%` : '--%'}
+              </dd>
+            </dl>
+
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {activeSampleSpec?.description ??
+                'Orbiter raster screening prototype. Thresholds are illustrative unvalidated defaults; 2D Leaflet mode remains authoritative for hazard verification.'}
+            </p>
+
+            {/* Quick Sample Region Switcher */}
+            <div className="flex flex-col gap-1.5">
+              <span className="font-mono text-[10px] text-slate-400 uppercase">
+                Lunar Sample Regions
+              </span>
+              <div className="flex flex-col gap-1.5">
+                {SAMPLE_LUNAR_TILES.map((spec) => (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    onClick={() => void handleQuickLoadSample(spec)}
+                    disabled={loadingSampleId !== null}
+                    className={`flex items-center justify-between px-2.5 py-2 rounded-lg border text-left text-[11px] transition cursor-pointer ${
+                      selectedImage?.image_id === spec.id
+                        ? 'bg-sky-500/15 border-sky-400/55 text-sky-100'
+                        : 'bg-slate-900/75 border-slate-700/70 text-slate-300 hover:border-sky-400/40'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      {loadingSampleId === spec.id ? (
+                        <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      )}
+                      <span className="truncate">{spec.label}</span>
+                    </span>
+                    <span className="font-mono text-[9px] text-slate-400 shrink-0">
+                      {spec.shortTag}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* TransitLens-style Action Buttons */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onStartJob}
+                disabled={!selectedImage || isJobRunning}
+                className="ms-btn-primary text-[11px] font-mono py-2"
+              >
+                {isJobRunning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" />
+                )}
+                <span>RUN SCREEN</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectCanvasMode(canvasMode === 'map2d' ? 'scene3d' : 'map2d')
+                }
+                disabled={!selectedImage}
+                className="ms-btn-secondary text-[11px] font-mono py-2"
+              >
+                <Layers className="w-3.5 h-3.5 text-sky-400" />
+                <span>{canvasMode === 'map2d' ? '3D CONTEXT' : '2D ANALYZE'}</span>
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={onRefreshImages}
-              disabled={imagesLoading}
-              className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 hover:text-sky-300 cursor-pointer"
+              onClick={() => onSelectCanvasMode('orbit3d')}
+              className="ms-btn-secondary text-[11px] font-mono py-2 w-full"
             >
-              <RefreshCw className={`w-3 h-3 ${imagesLoading ? 'animate-spin' : ''}`} />
-              <span>SYNC</span>
+              <Orbit className="w-3.5 h-3.5 text-sky-400" />
+              <span>RETURN TO LUNAR ORBIT</span>
             </button>
           </div>
+        )}
 
-          {/* Sample Lunar Tile Quick-Load Buttons */}
-          <div className="grid grid-cols-2 gap-1.5">
-            {SAMPLE_LUNAR_TILES.map((spec) => (
+        {activeTab === 'input' && (
+          <form onSubmit={handleUploadToBackend} className="flex flex-col gap-3 hud-animate-in">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase text-sky-300">
+                Orbiter Raster Upload
+              </span>
               <button
-                key={spec.id}
                 type="button"
-                onClick={() => void handleQuickLoadSample(spec)}
-                disabled={loadingSampleId !== null}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-sky-400/20 hover:border-sky-400/55 text-left text-[11px] text-slate-200 transition cursor-pointer"
+                onClick={onRefreshImages}
+                disabled={imagesLoading}
+                className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 hover:text-sky-300 cursor-pointer"
               >
-                {loadingSampleId === spec.id ? (
-                  <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                )}
-                <span className="truncate">{spec.label}</span>
+                <RefreshCw className={`w-3 h-3 ${imagesLoading ? 'animate-spin' : ''}`} />
+                <span>SYNC</span>
               </button>
-            ))}
-          </div>
+            </div>
 
-          {/* Drag-and-Drop Zone */}
-          <form onSubmit={handleUploadToBackend} className="flex flex-col gap-2.5">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -326,10 +482,10 @@ export function TacticalDrawer({
                 setIsDragging(false);
                 void handleFileSelected(e.dataTransfer.files?.[0] ?? null);
               }}
-              className={`border border-dashed rounded-xl p-3.5 text-center transition cursor-pointer ${
+              className={`border border-dashed rounded-xl p-4 text-center transition cursor-pointer ${
                 isDragging
                   ? 'border-sky-400 bg-sky-950/30'
-                  : 'border-sky-400/25 bg-[#07090e]/70 hover:border-sky-400/50'
+                  : 'border-sky-400/25 bg-[#04070e]/80 hover:border-sky-400/50'
               } ${isUploading || isJobRunning ? 'hud-scanline-overlay' : ''}`}
               onClick={() => imageInputRef.current?.click()}
             >
@@ -340,7 +496,7 @@ export function TacticalDrawer({
                 className="sr-only"
                 onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
               />
-              <ImagePlus className="w-6 h-6 mx-auto text-sky-400 mb-1" />
+              <ImagePlus className="w-7 h-7 mx-auto text-sky-400 mb-1.5" />
               <p className="text-xs font-medium text-slate-200 truncate">
                 {imageFile ? imageFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
               </p>
@@ -351,7 +507,6 @@ export function TacticalDrawer({
               </p>
             </div>
 
-            {/* Manifest & Optional Overrides Row */}
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <input
                 ref={manifestInputRef}
@@ -366,7 +521,7 @@ export function TacticalDrawer({
                 className="inline-flex items-center gap-1 text-slate-300 hover:text-sky-300 cursor-pointer"
               >
                 <FileJson className="w-3.5 h-3.5 text-sky-400" />
-                <span>{manifestFile ? manifestFile.name : 'Attach Manifest'}</span>
+                <span>{manifestFile ? manifestFile.name : 'Attach JSON'}</span>
               </button>
 
               <button
@@ -427,10 +582,9 @@ export function TacticalDrawer({
               </div>
             )}
 
-            {/* Scene Selector when multiple images are ingested */}
             {images.length > 0 && (
               <label className="flex flex-col gap-1 text-[11px]">
-                <span className="text-slate-400 font-mono">ACTIVE SCENE ({images.length})</span>
+                <span className="text-slate-400 font-mono">LOADED SCENES ({images.length})</span>
                 <select
                   value={selectedImage?.image_id ?? ''}
                   onChange={(e) => onSelectImage(e.target.value)}
@@ -461,22 +615,12 @@ export function TacticalDrawer({
               </div>
             )}
 
-            {/* Inference Scanline Bar when active */}
             {isJobRunning && (
               <div className="ms-panel-elevated p-2.5 hud-scanline-overlay border border-sky-400/40 text-[11px] font-mono text-sky-200 flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
                 <span>
                   INFERENCE ACTIVE // {activeJob?.status?.toUpperCase() ?? 'SUBMITTING'}
                 </span>
-              </div>
-            )}
-
-            {activeJob?.status === 'failed' && activeJob.error && (
-              <div role="alert" className="text-[11px] text-red-200 bg-red-950/50 border border-red-500/40 rounded-lg px-2.5 py-2">
-                {typeof activeJob.error === 'string'
-                  ? activeJob.error
-                  : ((activeJob.error as unknown as { message?: string } | null)?.message ??
-                    'Screening job failed.')}
               </div>
             )}
 
@@ -509,151 +653,135 @@ export function TacticalDrawer({
               </button>
             </div>
           </form>
-        </section>
+        )}
 
-        <div className="border-t border-sky-400/15" />
-
-        {/* SECTION 2: Live Threshold Sliders */}
-        <section className="flex flex-col gap-3" aria-labelledby="drawer-thresholds-heading">
-          <div className="flex items-center justify-between">
-            <h2
-              id="drawer-thresholds-heading"
-              className="text-[11px] font-mono uppercase tracking-wider text-sky-300 font-semibold flex items-center gap-1.5"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>02 // Live Thresholds</span>
-            </h2>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/30 text-amber-200 uppercase">
-              {selectedProfile} · unvalidated
-            </span>
-          </div>
-
-          <div className="ms-panel-elevated p-3 flex flex-col gap-3 text-[11px]">
-            {/* Max Safe Boulder Size */}
-            <label className="flex flex-col gap-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-300">Max Safe Boulder Size</span>
-                <span className="font-mono text-emerald-300 font-semibold">
-                  {thresholds.caution_boulder_size_m.toFixed(2)} m
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.1}
-                max={3.0}
-                step={0.05}
-                value={thresholds.caution_boulder_size_m}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  onChangeThresholds({
-                    ...thresholds,
-                    caution_boulder_size_m: val,
-                    unsafe_boulder_size_m: Math.max(thresholds.unsafe_boulder_size_m, val + 0.1),
-                  });
-                }}
-                className="hud-slider"
-              />
-            </label>
-
-            {/* Unsafe Boulder Size */}
-            <label className="flex flex-col gap-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-300">Unsafe Boulder Size</span>
-                <span className="font-mono text-red-300 font-semibold">
-                  {thresholds.unsafe_boulder_size_m.toFixed(2)} m
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.2}
-                max={5.0}
-                step={0.05}
-                value={thresholds.unsafe_boulder_size_m}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  onChangeThresholds({
-                    ...thresholds,
-                    unsafe_boulder_size_m: Math.max(val, thresholds.caution_boulder_size_m),
-                  });
-                }}
-                className="hud-slider"
-              />
-            </label>
-
-            {/* Max Boulder Density per 100 m2 */}
-            <label className="flex flex-col gap-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-300">Max Density (per 100 m²)</span>
-                <span className="font-mono text-amber-300 font-semibold">
-                  {densityPer100m2.toFixed(1)} / 100 m²
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.2}
-                max={20.0}
-                step={0.2}
-                value={Math.min(20, densityPer100m2)}
-                onChange={(e) => handleDensitySliderChange(Number(e.target.value))}
-                className="hud-slider"
-              />
-            </label>
-
-            {/* Confidence Cutoff */}
-            <label className="flex flex-col gap-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-300">Confidence Cutoff</span>
-                <span className="font-mono text-sky-300 font-semibold">
-                  {Math.round(confidenceCutoff * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={0.95}
-                step={0.05}
-                value={confidenceCutoff}
-                onChange={(e) => onChangeConfidenceCutoff(Number(e.target.value))}
-                className="hud-slider"
-              />
-            </label>
-
-            {recalcError && (
-              <p role="alert" className="text-[11px] text-red-200 bg-red-950/50 border border-red-500/40 rounded p-2">
-                {recalcError}
-              </p>
-            )}
-
-            <button
-              type="button"
-              onClick={onRecalculateRiskGrid}
-              disabled={!hasCompletedResults || isRecalculating}
-              className="ms-btn-secondary text-[11px] py-1.5 w-full"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRecalculating ? 'animate-spin' : ''}`} />
-              <span>
-                {hasCompletedResults
-                  ? isRecalculating
-                    ? 'Recalculating RiskGrid…'
-                    : 'Recalculate RiskGrid (No Re-Inference)'
-                  : 'Run Screening to Enable Grid Recalc'}
+        {activeTab === 'thresholds' && (
+          <div className="flex flex-col gap-3 hud-animate-in text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase text-sky-300">
+                Live Threshold Sliders
               </span>
-            </button>
+              <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/30 text-amber-200 uppercase">
+                {selectedProfile} · unvalidated
+              </span>
+            </div>
+
+            <div className="ms-panel-elevated p-3 flex flex-col gap-3">
+              <label className="flex flex-col gap-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-300">Max Safe Boulder Size</span>
+                  <span className="font-mono text-emerald-300 font-semibold">
+                    {thresholds.caution_boulder_size_m.toFixed(2)} m
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={3.0}
+                  step={0.05}
+                  value={thresholds.caution_boulder_size_m}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    onChangeThresholds({
+                      ...thresholds,
+                      caution_boulder_size_m: val,
+                      unsafe_boulder_size_m: Math.max(thresholds.unsafe_boulder_size_m, val + 0.1),
+                    });
+                  }}
+                  className="hud-slider"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-300">Unsafe Boulder Size</span>
+                  <span className="font-mono text-red-300 font-semibold">
+                    {thresholds.unsafe_boulder_size_m.toFixed(2)} m
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={5.0}
+                  step={0.05}
+                  value={thresholds.unsafe_boulder_size_m}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    onChangeThresholds({
+                      ...thresholds,
+                      unsafe_boulder_size_m: Math.max(val, thresholds.caution_boulder_size_m),
+                    });
+                  }}
+                  className="hud-slider"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-300">Max Density (per 100 m²)</span>
+                  <span className="font-mono text-amber-300 font-semibold">
+                    {densityPer100m2.toFixed(1)} / 100 m²
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={20.0}
+                  step={0.2}
+                  value={Math.min(20, densityPer100m2)}
+                  onChange={(e) => handleDensitySliderChange(Number(e.target.value))}
+                  className="hud-slider"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-300">Confidence Cutoff</span>
+                  <span className="font-mono text-sky-300 font-semibold">
+                    {Math.round(confidenceCutoff * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.95}
+                  step={0.05}
+                  value={confidenceCutoff}
+                  onChange={(e) => onChangeConfidenceCutoff(Number(e.target.value))}
+                  className="hud-slider"
+                />
+              </label>
+
+              {recalcError && (
+                <p role="alert" className="text-[11px] text-red-200 bg-red-950/50 border border-red-500/40 rounded p-2">
+                  {recalcError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={onRecalculateRiskGrid}
+                disabled={!hasCompletedResults || isRecalculating}
+                className="ms-btn-secondary text-[11px] py-2 w-full"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRecalculating ? 'animate-spin' : ''}`} />
+                <span>
+                  {hasCompletedResults
+                    ? isRecalculating
+                      ? 'Recalculating RiskGrid…'
+                      : 'Apply & Recalculate RiskGrid'
+                    : 'Run Screening to Enable Grid Recalc'}
+                </span>
+              </button>
+            </div>
           </div>
-        </section>
+        )}
 
-        <div className="border-t border-sky-400/15" />
-
-        {/* SECTION 3: Selected Boulder / Cell Inspector Card */}
-        <section className="flex flex-col gap-2" aria-labelledby="drawer-inspector-heading">
-          <h2
-            id="drawer-inspector-heading"
-            className="text-[11px] font-mono uppercase tracking-wider text-sky-300 font-semibold"
-          >
-            03 // Selected Target Inspector
-          </h2>
-          <InspectionPanel selected={selectedFeature} onClear={onClearFeature} />
-        </section>
+        {activeTab === 'inspector' && (
+          <div className="hud-animate-in">
+            <InspectionPanel selected={selectedFeature} onClear={onClearFeature} />
+          </div>
+        )}
       </div>
     </aside>
   );

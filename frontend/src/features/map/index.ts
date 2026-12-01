@@ -2,6 +2,8 @@ export { AnalysisMapViewer, type AnalysisMapViewerProps } from './AnalysisMapVie
 export { InspectionPanel } from './InspectionPanel';
 export { LayerControls } from './LayerControls';
 export { LeafletMapCanvas } from './LeafletMapCanvas';
+export { LunarObservatory3D, type ObservatoryMode } from './LunarObservatory3D';
+export { NavigationGuideCard } from './NavigationGuideCard';
 export { TerrainContext3D } from './TerrainContext3D';
 export { ThresholdControlsPanel } from './ThresholdControlsPanel';
 export { updateJobThresholds } from './api';

@@ -3,11 +3,16 @@ import type { ImageMetadata, JobResultsResponse } from '../../app/types/contract
 export interface SampleTileSpec {
   id: string;
   label: string;
+  shortTag: string;
   sourceProductId: string;
   widthPx: number;
   heightPx: number;
   gsdMPerPx: number;
   seed: number;
+  latDeg: number;
+  lonDeg: number;
+  regionSubtitle: string;
+  description: string;
   lunarOriginX?: number;
   lunarOriginY?: number;
 }
@@ -15,23 +20,52 @@ export interface SampleTileSpec {
 export const SAMPLE_LUNAR_TILES: SampleTileSpec[] = [
   {
     id: 'nac_mare_tranq_sample',
-    label: 'Mare Tranquillitatis Tile',
+    label: 'Mare Tranquillitatis',
+    shortTag: 'BASALT MARE',
     sourceProductId: 'M183717830LC_SAMPLE',
     widthPx: 800,
     heightPx: 600,
     gsdMPerPx: 0.5,
     seed: 17,
+    latDeg: 1.5,
+    lonDeg: 23.5,
+    regionSubtitle: '1.5°N / 23.5°E · 0.50 m/px NAC',
+    description:
+      'Basaltic mare plain sample raster with small impact craters and scattered ejecta blocks. Ready for YOLO boulder screening.',
     lunarOriginX: 1200,
     lunarOriginY: 4800,
   },
   {
     id: 'nac_south_pole_sample',
     label: 'South Pole Crater Rim',
+    shortTag: 'HIGHLAND RIM',
     sourceProductId: 'M139481022RC_SAMPLE',
     widthPx: 800,
     heightPx: 600,
     gsdMPerPx: 0.5,
     seed: 43,
+    latDeg: -82.0,
+    lonDeg: 120.0,
+    regionSubtitle: '82.0°S / 120.0°E · 0.50 m/px NAC',
+    description:
+      'Low-sun oblique polar illumination sample tile in image_px frame. Demonstrates unreferenced coordinate uncertainty handling.',
+  },
+  {
+    id: 'nac_tycho_ejecta_sample',
+    label: 'Tycho Ejecta Blanket',
+    shortTag: 'EJECTA FIELD',
+    sourceProductId: 'M104672891LE_SAMPLE',
+    widthPx: 800,
+    heightPx: 600,
+    gsdMPerPx: 0.5,
+    seed: 89,
+    latDeg: -43.3,
+    lonDeg: -11.2,
+    regionSubtitle: '43.3°S / 11.2°W · 0.50 m/px NAC',
+    description:
+      'Highland crater-ejecta sample raster highlighting dense secondary cratering and surface rock clusters.',
+    lunarOriginX: 3400,
+    lunarOriginY: 2200,
   },
 ];
 
@@ -64,32 +98,29 @@ export async function generateSampleLunarTile(
   ctx.fillStyle = '#383d46';
   ctx.fillRect(0, 0, spec.widthPx, spec.heightPx);
 
-  // Subtle low-frequency regolith illumination gradient (oblique solar incidence)
   const grad = ctx.createLinearGradient(0, 0, spec.widthPx, spec.heightPx);
   grad.addColorStop(0, 'rgba(255,255,255,0.08)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.22)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.24)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, spec.widthPx, spec.heightPx);
 
-  // Fine regolith micro-texture
-  for (let i = 0; i < 4500; i += 1) {
+  for (let i = 0; i < 4800; i += 1) {
     const x = rand() * spec.widthPx;
     const y = rand() * spec.heightPx;
-    const lum = Math.floor(42 + rand() * 58);
-    ctx.fillStyle = `rgba(${lum}, ${lum}, ${lum + 4}, 0.42)`;
+    const lum = Math.floor(40 + rand() * 62);
+    ctx.fillStyle = `rgba(${lum}, ${lum}, ${lum + 4}, 0.44)`;
     ctx.fillRect(x, y, 1.5, 1.5);
   }
 
-  // Impact craters with sunlit rim and shadowed interior
-  for (let i = 0; i < 28; i += 1) {
+  for (let i = 0; i < 30; i += 1) {
     const cx = rand() * spec.widthPx;
     const cy = rand() * spec.heightPx;
     const r = 8 + rand() * 44;
 
     const rim = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.28, r * 0.2, cx, cy, r);
-    rim.addColorStop(0, 'rgba(18, 21, 28, 0.72)');
+    rim.addColorStop(0, 'rgba(16, 19, 26, 0.76)');
     rim.addColorStop(0.74, 'rgba(42, 47, 56, 0.55)');
-    rim.addColorStop(0.92, 'rgba(190, 200, 215, 0.42)');
+    rim.addColorStop(0.92, 'rgba(195, 205, 220, 0.45)');
     rim.addColorStop(1, 'rgba(56, 61, 70, 0)');
 
     ctx.fillStyle = rim;
@@ -98,12 +129,11 @@ export async function generateSampleLunarTile(
     ctx.fill();
   }
 
-  // Surface rock/ejecta speckles (visual raster texture only)
-  for (let i = 0; i < 60; i += 1) {
+  for (let i = 0; i < 65; i += 1) {
     const rx = rand() * spec.widthPx;
     const ry = rand() * spec.heightPx;
     const rr = 1.5 + rand() * 3.5;
-    ctx.fillStyle = 'rgba(12, 14, 20, 0.75)';
+    ctx.fillStyle = 'rgba(10, 12, 18, 0.78)';
     ctx.beginPath();
     ctx.arc(rx + 1.5, ry + 1.2, rr, 0, Math.PI * 2);
     ctx.fill();
