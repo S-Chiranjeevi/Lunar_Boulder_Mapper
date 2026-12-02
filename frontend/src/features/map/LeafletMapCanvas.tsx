@@ -21,6 +21,7 @@ import {
 import type { ImageMetadata, RiskClass, RiskGrid, ThresholdConfig } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  getLinkedDetectionsForCell,
   leafletLatLngToImagePx,
   pixelBboxToLeafletBounds,
   resolveViewerFrame,
@@ -171,6 +172,18 @@ export function LeafletMapCanvas({
       (cell) => layers.visibleRiskClasses[cell.class],
     );
   }, [riskGrid, layers.showRiskGrid, layers.visibleRiskClasses]);
+
+  const linkedDetectionIds = useMemo(() => {
+    if (selected?.kind !== 'risk_cell' || !riskGrid) {
+      return new Set<string>();
+    }
+    const res = getLinkedDetectionsForCell(
+      selected.cell,
+      visibleDetections,
+      riskGrid.coordinate_frame,
+    );
+    return new Set(res.detections.map((d) => d.detection_id));
+  }, [selected, riskGrid, visibleDetections]);
 
   const cursorReadout = useMemo(() => {
     if (!cursor) {
@@ -388,6 +401,7 @@ export function LeafletMapCanvas({
             const isSelected =
               selected?.kind === 'risk_cell' && selected.cell.cell_id === cell.cell_id;
             const style = RISK_STYLE[cell.class];
+            const isUncertain = cell.class === 'uncertain';
 
             return (
               <Rectangle
@@ -396,9 +410,10 @@ export function LeafletMapCanvas({
                 pane="hazardOverlayPane"
                 pathOptions={{
                   color: isSelected ? '#ffffff' : style.color,
-                  weight: isSelected ? 2.5 : 1,
+                  weight: isSelected ? 2.75 : isUncertain ? 1.75 : 1,
+                  dashArray: isUncertain ? '6 4' : undefined,
                   fillColor: style.fillColor,
-                  fillOpacity: layers.riskOpacity,
+                  fillOpacity: isUncertain ? Math.max(0.25, layers.riskOpacity * 0.75) : layers.riskOpacity,
                 }}
                 eventHandlers={{
                   click: () => onSelect({ kind: 'risk_cell', cell }),
@@ -432,6 +447,7 @@ export function LeafletMapCanvas({
               const isSelected =
                 selected?.kind === 'detection' &&
                 selected.detection.detection_id === det.detection_id;
+              const isLinkedToCell = linkedDetectionIds.has(det.detection_id);
 
               return (
                 <span key={det.detection_id}>
@@ -439,9 +455,9 @@ export function LeafletMapCanvas({
                     bounds={boxBounds}
                     pane="hazardOverlayPane"
                     pathOptions={{
-                      color: isSelected ? '#ffffff' : '#38bdf8',
-                      weight: isSelected ? 2.5 : 1.5,
-                      fillOpacity: 0.08,
+                      color: isSelected ? '#ffffff' : isLinkedToCell ? '#67e8f9' : '#38bdf8',
+                      weight: isSelected || isLinkedToCell ? 2.5 : 1.5,
+                      fillOpacity: isLinkedToCell ? 0.18 : 0.08,
                     }}
                     eventHandlers={{
                       click: () => onSelect({ kind: 'detection', detection: det }),
@@ -529,8 +545,8 @@ export function LeafletMapCanvas({
             <span>Unsafe (&gt;{unsafeThresh.toFixed(1)}m)</span>
           </div>
           <div className="flex items-center gap-1.5 text-violet-300">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#8B5CF6]" />
-            <span>Uncertain (&lt;{confThresh.toFixed(2)} conf)</span>
+            <span className="w-2.5 h-2.5 rounded-sm bg-[#8B5CF6]/60 border border-dashed border-violet-300" />
+            <span>Uncertain (dashed · &lt;{confThresh.toFixed(2)} conf)</span>
           </div>
         </div>
       </div>

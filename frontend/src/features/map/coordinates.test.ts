@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { ImageMetadata } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  getLinkedDetectionsForCell,
   imagePxToLeafletLatLng,
   invertAffine2D,
   pixelBboxToLeafletBounds,
@@ -111,4 +112,48 @@ test('riskCellToLeafletBounds uses explicit bounds in both frames', () => {
     [80, 0],
     [100, 20],
   ]);
+});
+
+test('getLinkedDetectionsForCell matches explicit ids/bounds and refuses to infer when absent', () => {
+  const detections = [
+    {
+      detection_id: 'd1',
+      bbox_px: [2, 2, 6, 6] as [number, number, number, number],
+      position: { x: 4, y: 4, frame: 'image_px' as const },
+    },
+    {
+      detection_id: 'd2',
+      bbox_px: [24, 24, 28, 28] as [number, number, number, number],
+      position: { x: 26, y: 26, frame: 'image_px' as const },
+    },
+  ];
+
+  const byBounds = getLinkedDetectionsForCell(
+    { bounds: [0, 0, 20, 20] },
+    detections,
+    'image_px',
+  );
+  assert.equal(byBounds.available, true);
+  assert.equal(byBounds.basis, 'cell_bounds');
+  assert.deepEqual(
+    byBounds.detections.map((d) => d.detection_id),
+    ['d1'],
+  );
+
+  const byIds = getLinkedDetectionsForCell(
+    { detection_ids: ['d2'] },
+    detections,
+    'image_px',
+  );
+  assert.equal(byIds.available, true);
+  assert.equal(byIds.basis, 'detection_ids');
+  assert.deepEqual(
+    byIds.detections.map((d) => d.detection_id),
+    ['d2'],
+  );
+
+  const withoutRelationship = getLinkedDetectionsForCell({}, detections, 'image_px');
+  assert.equal(withoutRelationship.available, false);
+  assert.equal(withoutRelationship.basis, 'unavailable');
+  assert.equal(withoutRelationship.detections.length, 0);
 });
