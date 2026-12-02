@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Search, X } from 'lucide-react';
+import { ChevronLeft, Search, Sparkles, X } from 'lucide-react';
 import {
   LeafletMapCanvas,
   LunarObservatory3D,
@@ -24,6 +24,7 @@ import {
   setApiBaseUrl,
   startProcessingJob,
 } from './api/client';
+import { DEMO_NAC_ASSET, DemoScenePanel } from './components/DemoScenePanel';
 import { FloatingTargetBar, type ConsoleCanvasMode } from './components/FloatingTargetBar';
 import { ShellHeader } from './components/ShellHeader';
 import { TacticalDrawer, type DrawerTab } from './components/TacticalDrawer';
@@ -52,6 +53,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview');
   const [navGuideOpen, setNavGuideOpen] = useState(true);
+  const [demoPanelOpen, setDemoPanelOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -163,6 +165,7 @@ export function App() {
       }
       if (e.key === 'Escape') {
         if (searchOpen) setSearchOpen(false);
+        else if (demoPanelOpen) setDemoPanelOpen(false);
         else if (selectedFeature) setSelectedFeature(null);
         return;
       }
@@ -179,7 +182,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cycleTarget, searchOpen, selectedFeature]);
+  }, [cycleTarget, demoPanelOpen, searchOpen, selectedFeature]);
 
   function handleSaveApiBaseUrl(url: string) {
     const updated = setApiBaseUrl(url);
@@ -460,21 +463,73 @@ export function App() {
           </div>
         )}
 
-        {/* Quick Mode Return Strip when in 2D Map */}
-        {canvasMode === 'map2d' && (
-          <div className="absolute top-5 left-5 z-[520]">
+        {/* Quick Mode Return Strip & Sample Scene Entry */}
+        <div className="absolute top-4 left-4 z-[520] flex items-center gap-2">
+          {canvasMode === 'map2d' && (
             <button
               type="button"
               onClick={() => setCanvasMode('orbit3d')}
               className="ms-panel px-2.5 py-1.5 font-mono text-[10px] text-sky-300 hover:border-sky-400/60 transition cursor-pointer"
             >
-              ← 3D LUNAR ORBIT
+              ← 3D ORBIT
             </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDemoPanelOpen((prev) => !prev)}
+            className="ms-panel px-2.5 py-1.5 font-mono text-[10px] text-cyan-200 border-cyan-400/45 hover:border-cyan-300 transition cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3 h-3 text-cyan-300" />
+            <span>{demoPanelOpen ? 'Hide Demo' : 'Try a sample scene'}</span>
+          </button>
+        </div>
+
+        {canvasMode === 'map2d' && selectedImage?.image_id === DEMO_NAC_ASSET.imageId && (
+          <div className="pointer-events-none absolute bottom-20 left-5 z-[520]">
+            <div className="ms-panel px-2.5 py-1 font-mono text-[10px] text-purple-200 border-purple-400/40">
+              DEMO BROWSE PREVIEW ONLY · SCALE &amp; COVERAGE UNCERTAIN
+            </div>
           </div>
         )}
 
-        {/* Bottom-Left Floating Navigation Guide (TransitLens-inspired, shown in 3D modes) */}
-        {canvasMode !== 'map2d' && (
+        {/* Fast Judge Demo Panel ("Try a sample scene") */}
+        {demoPanelOpen && (
+          <div className="absolute top-14 left-4 z-[520] max-w-[calc(100%-2rem)]">
+            <DemoScenePanel
+              open={demoPanelOpen}
+              apiConnected={apiConnected}
+              onClose={() => setDemoPanelOpen(false)}
+              onDemoUploaded={(resp) => {
+                handleUploaded(resp);
+                setCanvasMode('map2d');
+                setDrawerOpen(true);
+                setDrawerTab('overview');
+                setDemoPanelOpen(false);
+              }}
+              onDemoPreviewFallback={(meta, url) => {
+                handleLocalRasterLoaded(meta, url);
+                setCanvasMode('map2d');
+                setDrawerOpen(true);
+                setDrawerTab('overview');
+                setDemoPanelOpen(false);
+              }}
+              onOpenUserUpload={() => {
+                setDrawerOpen(true);
+                setDrawerTab('input');
+                setDemoPanelOpen(false);
+              }}
+              onOpenApiConfig={() => {
+                const btn = document.querySelector(
+                  '[title="Configure FastAPI Backend URL"]',
+                ) as HTMLButtonElement | null;
+                btn?.click();
+              }}
+            />
+          </div>
+        )}
+
+        {/* Bottom-Left Floating Navigation Guide (TransitLens-inspired, shown in 3D modes when demo card closed) */}
+        {canvasMode !== 'map2d' && !demoPanelOpen && (
           <div className="hidden md:block absolute bottom-4 left-4 z-30">
             <NavigationGuideCard
               open={navGuideOpen}
