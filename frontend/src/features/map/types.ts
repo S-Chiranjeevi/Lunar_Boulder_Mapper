@@ -29,6 +29,7 @@ export interface DetectionWithGeo extends Detection {
 
 export interface RiskCellWithBounds extends RiskCell {
   bounds?: [number, number, number, number];
+  detection_ids?: string[];
   size_risk?: RiskClass;
   density_risk?: RiskClass;
   density_per_100m2?: number | null;

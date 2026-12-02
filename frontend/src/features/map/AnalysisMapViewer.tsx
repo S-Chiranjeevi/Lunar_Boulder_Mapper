@@ -171,7 +171,13 @@ export function AnalysisMapViewer({
             updateError={thresholdError}
             onApply={(payload) => void handleApplyThresholds(payload)}
           />
-          <InspectionPanel selected={selected} onClear={() => setSelected(null)} />
+          <InspectionPanel
+            selected={selected}
+            onClear={() => setSelected(null)}
+            detections={detections}
+            riskGrid={activeGrid}
+            onSelectFeature={setSelected}
+          />
         </div>
       </div>
     </div>

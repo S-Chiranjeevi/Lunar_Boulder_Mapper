@@ -216,3 +216,79 @@ export function riskCellToLeafletBounds(
 
   return pixelBboxToLeafletBounds([x0, y0, x1, y1], metadata.height_px);
 }
+
+/**
+ * Deterministically find detections belonging to a RiskGrid cell ONLY when
+ * explicit relationship data (cell.detection_ids or cell.bounds in a matching
+ * coordinate frame) is present. Never infers associations without explicit data.
+ */
+export function getLinkedDetectionsForCell<
+  TDet extends {
+    detection_id: string;
+    bbox_px: [number, number, number, number];
+    position: { x: number; y: number; frame: CoordinateFrame };
+  },
+>(
+  cell: {
+    detection_ids?: string[];
+    bounds?: [number, number, number, number];
+  },
+  detections: TDet[],
+  gridFrame: CoordinateFrame,
+): { available: boolean; detections: TDet[]; basis: 'detection_ids' | 'cell_bounds' | 'unavailable' } {
+  if (Array.isArray(cell.detection_ids)) {
+    const idSet = new Set(cell.detection_ids);
+    return {
+      available: true,
+      detections: detections.filter((d) => idSet.has(d.detection_id)),
+      basis: 'detection_ids',
+    };
+  }
+
+  if (Array.isArray(cell.bounds) && cell.bounds.length === 4) {
+    const [x0, y0, x1, y1] = cell.bounds;
+    const minX = Math.min(x0, x1);
+    const maxX = Math.max(x0, x1);
+    const minY = Math.min(y0, y1);
+    const maxY = Math.max(y0, y1);
+
+    const matched: TDet[] = [];
+    for (const det of detections) {
+      let dx: number;
+      let dy: number;
+      if (gridFrame === 'lunar_local_m') {
+        if (det.position.frame !== 'lunar_local_m') {
+          continue;
+        }
+        dx = det.position.x;
+        dy = det.position.y;
+      } else {
+        if (det.position.frame === 'image_px') {
+          dx = det.position.x;
+          dy = det.position.y;
+        } else if (Array.isArray(det.bbox_px) && det.bbox_px.length === 4) {
+          dx = 0.5 * (det.bbox_px[0] + det.bbox_px[2]);
+          dy = 0.5 * (det.bbox_px[1] + det.bbox_px[3]);
+        } else {
+          continue;
+        }
+      }
+
+      if (dx >= minX && dx <= maxX && dy >= minY && dy <= maxY) {
+        matched.push(det);
+      }
+    }
+
+    return {
+      available: true,
+      detections: matched,
+      basis: 'cell_bounds',
+    };
+  }
+
+  return {
+    available: false,
+    detections: [],
+    basis: 'unavailable',
+  };
+}
