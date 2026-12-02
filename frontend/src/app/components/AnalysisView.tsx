@@ -14,6 +14,7 @@ import type {
   JobStatusResponse,
   RiskGrid,
 } from '../types/contracts';
+import { ModelCard } from './ModelCard';
 
 interface AnalysisViewProps {
   selectedImage: ImageMetadata | null;
@@ -180,6 +181,13 @@ export function AnalysisView({
         previewUrl={previewUrl}
         apiBaseUrl={apiBaseUrl}
         onRiskGridUpdated={onRiskGridUpdated}
+      />
+
+      {/* Experimental Detector Model Card & Exploratory Evaluation Context */}
+      <ModelCard
+        modelVersion={results?.model_version ?? job?.model_version}
+        detectionCount={results ? results.detections.length : null}
+        hasResults={Boolean(results)}
       />
 
       {/* Compact ImageMetadata & Provenance Footer */}
