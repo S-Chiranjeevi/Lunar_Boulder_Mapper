@@ -9,6 +9,7 @@ import {
 } from './api/client';
 import { AnalysisView } from './components/AnalysisView';
 import { ApiConfigModal } from './components/ApiConfigModal';
+import { DemoScenePanel } from './components/DemoScenePanel';
 import { ImageIngestPanel } from './components/ImageIngestPanel';
 import { ImageLibraryPanel } from './components/ImageLibraryPanel';
 import { JobStatusPanel } from './components/JobStatusPanel';
@@ -275,6 +276,11 @@ export function App() {
 
         {route === 'workspace' ? (
           <div className="flex flex-col gap-5">
+            <DemoScenePanel
+              apiConnected={apiConnected}
+              onOpenApiSetup={() => setApiModalOpen(true)}
+              onUploaded={handleUploaded}
+            />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
               <ImageIngestPanel onUploaded={handleUploaded} />
               <ImageLibraryPanel

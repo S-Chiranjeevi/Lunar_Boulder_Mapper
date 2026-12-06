@@ -110,16 +110,15 @@ export function AnalysisMapViewer({
           <button
             type="button"
             onClick={() => setViewMode('3d')}
-            disabled={!elevationData}
             title={
               elevationData
                 ? 'View terrain using real elevation data'
-                : '3D is unavailable because no terrain elevation data is attached'
+                : 'Open a flat 3D context schematic; terrain relief requires real elevation data'
             }
-            className={`${viewMode === '3d' ? 'ms-btn-primary text-xs' : 'ms-btn-secondary text-xs'} disabled:opacity-50 disabled:cursor-not-allowed`}
+            className={viewMode === '3d' ? 'ms-btn-primary text-xs' : 'ms-btn-secondary text-xs'}
           >
             <Box className="w-3.5 h-3.5" />
-            <span>{elevationData ? '3D Terrain' : '3D Unavailable (No DEM)'}</span>
+            <span>{elevationData ? '3D Terrain' : '3D Context · Flat'}</span>
           </button>
         </div>
 
