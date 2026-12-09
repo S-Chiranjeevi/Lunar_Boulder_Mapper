@@ -5,10 +5,14 @@ import {
   FileJson,
   ImagePlus,
   Info,
-  Loader2,
   Upload,
+  X,
 } from 'lucide-react';
-import { ApiError, uploadImage } from '../api/client';
+import { ApiError, isAbortError, uploadImage } from '../api/client';
+import {
+  DEFAULT_LROC_GSD_M_PER_PX,
+  DEFAULT_SCREENSHOT_COVERAGE,
+} from '../utils/imageUploadPrep';
 import type {
   CoverageState,
   ImageMetadata,
@@ -40,6 +44,7 @@ export function ImageIngestPanel({
 }: ImageIngestPanelProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [localThumbUrl, setLocalThumbUrl] = useState<string | null>(null);
@@ -144,12 +149,12 @@ export function ImageIngestPanel({
       ? Number(gsdX)
       : typeof manifestObj.gsd_x_m_per_px === 'number'
         ? manifestObj.gsd_x_m_per_px
-        : null;
+        : DEFAULT_LROC_GSD_M_PER_PX;
     const parsedGsdY = gsdY.trim()
       ? Number(gsdY)
       : typeof manifestObj.gsd_y_m_per_px === 'number'
         ? manifestObj.gsd_y_m_per_px
-        : null;
+        : parsedGsdX;
 
     const frame =
       manifestObj.coordinate_frame === 'lunar_local_m' && manifestObj.image_to_lunar
@@ -162,7 +167,7 @@ export function ImageIngestPanel({
       manifestObj.coverage === 'partial' ||
       manifestObj.coverage === 'missing'
         ? manifestObj.coverage
-        : 'missing');
+        : DEFAULT_SCREENSHOT_COVERAGE);
 
     const persistentUrl = URL.createObjectURL(imageFile);
     const localMeta: ImageMetadata = {
@@ -190,6 +195,13 @@ export function ImageIngestPanel({
     onLocalPreview(localMeta, persistentUrl);
   }
 
+  function handleCancelUpload() {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    setIsUploading(false);
+    setErrorMessage(null);
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!imageFile) {
@@ -206,19 +218,27 @@ export function ImageIngestPanel({
       return;
     }
 
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
     setIsUploading(true);
     setErrorMessage(null);
     setSuccessNotice(null);
 
     try {
-      const response = await uploadImage({
-        file: imageFile,
-        manifest: manifestFile,
-        sourceImageId,
-        gsdXMPerPx: gsdX,
-        gsdYMPerPx: gsdY,
-        coverage,
-      });
+      const response = await uploadImage(
+        {
+          file: imageFile,
+          manifest: manifestFile,
+          sourceImageId,
+          gsdXMPerPx: gsdX,
+          gsdYMPerPx: gsdY,
+          coverage,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
 
       setSuccessNotice(
         `Ingested "${response.metadata.source_image_id}" (${response.metadata.width_px}×${response.metadata.height_px} px, frame: ${response.metadata.coordinate_frame}).`,
@@ -229,6 +249,9 @@ export function ImageIngestPanel({
       if (manifestInputRef.current) manifestInputRef.current.value = '';
       onUploaded(response);
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return;
+      }
       if (err instanceof ApiError) {
         setErrorMessage(
           err.status === 404 || err.status === 0
@@ -239,7 +262,10 @@ export function ImageIngestPanel({
         setErrorMessage('Unexpected upload error. Verify the FastAPI backend is running.');
       }
     } finally {
-      setIsUploading(false);
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+        setIsUploading(false);
+      }
     }
   }
 
@@ -443,7 +469,7 @@ export function ImageIngestPanel({
                   onChange={(e) => setCoverage(e.target.value as CoverageState | '')}
                   className="ms-input text-xs"
                 >
-                  <option value="">From manifest (or missing)</option>
+                  <option value="">Auto (defaults to valid)</option>
                   <option value="valid">valid — complete scene</option>
                   <option value="partial">partial — partial coverage</option>
                   <option value="missing">missing — unverified</option>
@@ -507,23 +533,25 @@ export function ImageIngestPanel({
         )}
 
         <div className="flex flex-col sm:flex-row gap-2">
-          <button
-            type="submit"
-            disabled={!imageFile || isUploading}
-            className="ms-btn-primary flex-1"
-          >
-            {isUploading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Uploading &amp; Inspecting…</span>
-              </>
-            ) : (
-              <>
-                <Upload className="w-4 h-4" />
-                <span>{imageFile ? 'Upload Image to MoonSafe' : 'Select an Image First'}</span>
-              </>
-            )}
-          </button>
+          {isUploading ? (
+            <button
+              type="button"
+              onClick={handleCancelUpload}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/70 bg-red-600/90 hover:bg-red-500 text-white text-xs font-mono font-semibold py-2 px-3 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              <span>CANCEL SCAN</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!imageFile}
+              className="ms-btn-primary flex-1"
+            >
+              <Upload className="w-4 h-4" />
+              <span>{imageFile ? 'Upload Image to MoonSafe' : 'Select an Image First'}</span>
+            </button>
+          )}
 
           {localThumbUrl && localDims && (
             <button

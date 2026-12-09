@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Sparkles,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   InspectionPanel,
@@ -19,7 +20,11 @@ import {
   type SampleTileSpec,
   type SelectedMapFeature,
 } from '../../features/map';
-import { ApiError, uploadImage } from '../api/client';
+import { ApiError, isAbortError, uploadImage } from '../api/client';
+import {
+  DEFAULT_LROC_GSD_M_PER_PX,
+  DEFAULT_SCREENSHOT_COVERAGE,
+} from '../utils/imageUploadPrep';
 import type {
   CoverageState,
   ImageMetadata,
@@ -60,6 +65,7 @@ interface TacticalDrawerProps {
   isStartingJob: boolean;
   jobStartError: string | null;
   onStartJob: () => void;
+  onCancelJob: () => void;
 
   hasCompletedResults: boolean;
   isRecalculating: boolean;
@@ -108,6 +114,7 @@ export function TacticalDrawer({
   isStartingJob,
   jobStartError,
   onStartJob,
+  onCancelJob,
   hasCompletedResults,
   isRecalculating,
   recalcError,
@@ -118,6 +125,7 @@ export function TacticalDrawer({
 }: TacticalDrawerProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [manifestFile, setManifestFile] = useState<File | null>(null);
@@ -164,21 +172,53 @@ export function TacticalDrawer({
     setImageFile(file);
 
     if (['png', 'jpg', 'jpeg'].includes(ext)) {
+      let manifestObj: Record<string, unknown> = {};
+      if (manifestFile) {
+        try {
+          manifestObj = JSON.parse(await manifestFile.text()) as Record<string, unknown>;
+        } catch {
+          manifestObj = {};
+        }
+      }
       const objectUrl = URL.createObjectURL(file);
       const probe = new Image();
       probe.onload = () => {
         const stem = file.name.replace(/\.[^.]+$/, '') || 'local_nac';
+        const parsedGsdX = gsdX.trim()
+          ? Number(gsdX)
+          : typeof manifestObj.gsd_x_m_per_px === 'number'
+            ? manifestObj.gsd_x_m_per_px
+            : DEFAULT_LROC_GSD_M_PER_PX;
+        const parsedGsdY = gsdY.trim()
+          ? Number(gsdY)
+          : typeof manifestObj.gsd_y_m_per_px === 'number'
+            ? manifestObj.gsd_y_m_per_px
+            : parsedGsdX;
+        const cov =
+          coverage ||
+          (manifestObj.coverage === 'valid' ||
+          manifestObj.coverage === 'partial' ||
+          manifestObj.coverage === 'missing'
+            ? manifestObj.coverage
+            : DEFAULT_SCREENSHOT_COVERAGE);
+        const frame =
+          manifestObj.coordinate_frame === 'lunar_local_m' && manifestObj.image_to_lunar
+            ? 'lunar_local_m'
+            : 'image_px';
         onLocalRasterLoaded(
           {
             image_id: `${stem}_local`,
             source_image_id: sourceImageId.trim() || stem,
             width_px: probe.naturalWidth,
             height_px: probe.naturalHeight,
-            gsd_x_m_per_px: gsdX.trim() ? Number(gsdX) : null,
-            gsd_y_m_per_px: gsdY.trim() ? Number(gsdY) : null,
-            coverage: coverage || 'valid',
-            coordinate_frame: 'image_px',
-            image_to_lunar: null,
+            gsd_x_m_per_px: parsedGsdX,
+            gsd_y_m_per_px: parsedGsdY,
+            coverage: cov,
+            coordinate_frame: frame,
+            image_to_lunar:
+              frame === 'lunar_local_m'
+                ? (manifestObj.image_to_lunar as Record<string, unknown>)
+                : null,
           },
           objectUrl,
           file,
@@ -219,6 +259,13 @@ export function TacticalDrawer({
     }
   }
 
+  function handleCancelUpload() {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    setIsUploading(false);
+    setUploadError(null);
+  }
+
   async function handleUploadToBackend(e: React.FormEvent) {
     e.preventDefault();
     if (!imageFile) {
@@ -226,23 +273,34 @@ export function TacticalDrawer({
       return;
     }
 
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
     setIsUploading(true);
     setUploadError(null);
     setUploadNotice(null);
     try {
-      const res = await uploadImage({
-        file: imageFile,
-        manifest: manifestFile,
-        sourceImageId,
-        gsdXMPerPx: gsdX,
-        gsdYMPerPx: gsdY,
-        coverage,
-      });
+      const res = await uploadImage(
+        {
+          file: imageFile,
+          manifest: manifestFile,
+          sourceImageId,
+          gsdXMPerPx: gsdX,
+          gsdYMPerPx: gsdY,
+          coverage,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       setUploadNotice(
         `Ingested "${res.metadata.source_image_id}" (${res.metadata.width_px}×${res.metadata.height_px} px).`,
       );
       onUploaded(res);
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return;
+      }
       setUploadError(
         err instanceof ApiError
           ? err.status === 404 || err.status === 0 || err.status >= 500
@@ -251,7 +309,10 @@ export function TacticalDrawer({
           : 'Upload failed.',
       );
     } finally {
-      setIsUploading(false);
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+        setIsUploading(false);
+      }
     }
   }
 
@@ -416,19 +477,26 @@ export function TacticalDrawer({
 
             {/* TransitLens-style Action Buttons */}
             <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={onStartJob}
-                disabled={!selectedImage || isJobRunning}
-                className="ms-btn-primary text-[11px] font-mono py-2"
-              >
-                {isJobRunning ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
+              {isJobRunning ? (
+                <button
+                  type="button"
+                  onClick={onCancelJob}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/70 bg-red-600/90 hover:bg-red-500 text-white text-[11px] font-mono font-semibold py-2 transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>CANCEL SCAN</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onStartJob}
+                  disabled={!selectedImage}
+                  className="ms-btn-primary text-[11px] font-mono py-2"
+                >
                   <Play className="w-3.5 h-3.5" />
-                )}
-                <span>RUN SCREEN</span>
-              </button>
+                  <span>RUN SCREEN</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -556,7 +624,7 @@ export function TacticalDrawer({
                   onChange={(e) => setCoverage(e.target.value as CoverageState | '')}
                   className="ms-input py-1 px-2 text-[11px]"
                 >
-                  <option value="">Coverage: Auto</option>
+                  <option value="">Coverage: Auto (VALID)</option>
                   <option value="valid">valid</option>
                   <option value="partial">partial</option>
                   <option value="missing">missing</option>
@@ -567,7 +635,7 @@ export function TacticalDrawer({
                   min="0.001"
                   value={gsdX}
                   onChange={(e) => setGsdX(e.target.value)}
-                  placeholder="GSD X (0.5 m/px)"
+                  placeholder="GSD X (default 0.5 m/px)"
                   className="ms-input py-1 px-2 text-[11px] font-mono"
                 />
                 <input
@@ -576,7 +644,7 @@ export function TacticalDrawer({
                   min="0.001"
                   value={gsdY}
                   onChange={(e) => setGsdY(e.target.value)}
-                  placeholder="GSD Y (0.5 m/px)"
+                  placeholder="GSD Y (default 0.5 m/px)"
                   className="ms-input py-1 px-2 text-[11px] font-mono"
                 />
               </div>
@@ -625,32 +693,46 @@ export function TacticalDrawer({
             )}
 
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="submit"
-                disabled={!imageFile || isUploading}
-                className="ms-btn-secondary text-[11px] py-2"
-              >
-                {isUploading ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
+              {isUploading ? (
+                <button
+                  type="button"
+                  onClick={handleCancelUpload}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/70 bg-red-600/90 hover:bg-red-500 text-white text-[11px] font-mono font-semibold py-2 transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>CANCEL SCAN</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!imageFile}
+                  className="ms-btn-secondary text-[11px] py-2"
+                >
                   <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>Upload Raster</span>
-              </button>
+                  <span>Upload Raster</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={onStartJob}
-                disabled={!selectedImage || isJobRunning}
-                className="ms-btn-primary text-[11px] py-2"
-              >
-                {isJobRunning ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
+              {isJobRunning ? (
+                <button
+                  type="button"
+                  onClick={onCancelJob}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/70 bg-red-600/90 hover:bg-red-500 text-white text-[11px] font-mono font-semibold py-2 transition cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>CANCEL SCAN</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onStartJob}
+                  disabled={!selectedImage}
+                  className="ms-btn-primary text-[11px] py-2"
+                >
                   <Play className="w-3.5 h-3.5" />
-                )}
-                <span>Run Screening</span>
-              </button>
+                  <span>Run Screening</span>
+                </button>
+              )}
             </div>
           </form>
         )}

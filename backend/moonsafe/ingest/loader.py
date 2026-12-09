@@ -215,6 +215,20 @@ def _flat_metadata(raw: Mapping[str, Any]) -> dict[str, Any]:
             if name in values:
                 result[target] = values[name]
                 break
+
+    # GeoTIFF ModelPixelScaleTag (TIFF tag 33550): (scale_x, scale_y, scale_z)
+    pixel_scale = values.get("modelpixelscaletag") or values.get("33550")
+    if isinstance(pixel_scale, (list, tuple)) and len(pixel_scale) >= 2:
+        try:
+            sx = float(pixel_scale[0])
+            sy = float(pixel_scale[1])
+            if math.isfinite(sx) and sx > 0 and "gsd_x_m_per_px" not in result:
+                result["gsd_x_m_per_px"] = sx
+            if math.isfinite(sy) and sy > 0 and "gsd_y_m_per_px" not in result:
+                result["gsd_y_m_per_px"] = sy
+        except (TypeError, ValueError):
+            pass
+
     return result
 
 
@@ -298,13 +312,14 @@ def load_image_metadata(
     *,
     metadata: Mapping[str, Any] | None = None,
     max_bytes: int | None = None,
+    default_gsd: float | None = None,
+    default_coverage: str = "missing",
 ) -> dict[str, Any]:
     """Return the shared ``ImageMetadata`` shape for an uploaded or local raster.
 
     Raster dimensions and supported embedded metadata are inspected first. An
     optional JSON sidecar overrides embedded fields, and explicit ``metadata``
-    overrides the sidecar. The default sidecar is ``<filename>.json``. Missing
-    ground scale, coverage, and lunar transform stay missing/null.
+    overrides the sidecar. The default sidecar is ``<filename>.json``.
     """
     path = validate_image_file(image_path, max_bytes=max_bytes)
     if metadata is not None and not isinstance(metadata, Mapping):
@@ -322,7 +337,7 @@ def load_image_metadata(
     width, height, embedded = _read_dimensions_and_metadata(path)
     supplied = {**embedded, **dict(manifest), **(dict(metadata) if metadata is not None else {})}
 
-    coverage = supplied.get("coverage", "missing")
+    coverage = supplied.get("coverage", default_coverage)
     if not isinstance(coverage, str):
         raise ImageIngestionError("coverage must be valid, partial, or missing")
     coverage = coverage.strip().lower()
@@ -344,13 +359,21 @@ def load_image_metadata(
     if not isinstance(source_image_id, str) or not source_image_id.strip():
         raise ImageIngestionError("source_image_id must be a non-empty string")
 
+    gsd_x = _positive_optional_number(supplied.get("gsd_x_m_per_px"), "gsd_x_m_per_px")
+    gsd_y = _positive_optional_number(supplied.get("gsd_y_m_per_px"), "gsd_y_m_per_px")
+    if default_gsd is not None:
+        if gsd_x is None:
+            gsd_x = gsd_y if gsd_y is not None else float(default_gsd)
+        if gsd_y is None:
+            gsd_y = gsd_x
+
     return {
         "image_id": image_id.strip(),
         "source_image_id": source_image_id.strip(),
         "width_px": int(width),
         "height_px": int(height),
-        "gsd_x_m_per_px": _positive_optional_number(supplied.get("gsd_x_m_per_px"), "gsd_x_m_per_px"),
-        "gsd_y_m_per_px": _positive_optional_number(supplied.get("gsd_y_m_per_px"), "gsd_y_m_per_px"),
+        "gsd_x_m_per_px": gsd_x,
+        "gsd_y_m_per_px": gsd_y,
         "coverage": coverage,
         "coordinate_frame": coordinate_frame,
         "image_to_lunar": retained_transform,

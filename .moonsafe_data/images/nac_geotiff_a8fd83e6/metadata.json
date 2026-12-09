@@ -1,0 +1,18 @@
+{
+  "image_id": "nac_geotiff_a8fd83e6",
+  "filename": "nac_geotiff.tif",
+  "image_file": "source.tif",
+  "manifest_file": null,
+  "metadata": {
+    "image_id": "nac_geotiff_a8fd83e6",
+    "source_image_id": "nac_geotiff",
+    "width_px": 256,
+    "height_px": 256,
+    "gsd_x_m_per_px": 0.25,
+    "gsd_y_m_per_px": 0.25,
+    "coverage": "valid",
+    "coordinate_frame": "image_px",
+    "image_to_lunar": null
+  },
+  "created_at": "2026-12-08T16:37:46.014018+00:00"
+}

@@ -11,6 +11,7 @@ export interface ImageMetadata {
   height_px: number;
   gsd_x_m_per_px: number | null;
   gsd_y_m_per_px: number | null;
+  resolution_m_per_px?: number | null;
   coverage: CoverageState;
   coordinate_frame: CoordinateFrame;
   image_to_lunar: Record<string, unknown> | null;

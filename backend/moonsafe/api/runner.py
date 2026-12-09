@@ -105,6 +105,10 @@ class JobRunner:
         if self.check_detector_on_submit:
             self.detector.check_available()
 
+        detection_options = dict(request.detection_options)
+        if request.confidence_threshold is not None and "confidence_threshold" not in detection_options:
+            detection_options["confidence_threshold"] = request.confidence_threshold
+
         job_id = f"job_{uuid.uuid4().hex[:12]}"
         created_at = utc_now_iso()
         job_record = {
@@ -121,7 +125,7 @@ class JobRunner:
                 "model_localization_error_px": request.model_localization_error_px,
             },
             "require_georeferencing": request.require_georeferencing,
-            "detection_options": dict(request.detection_options),
+            "detection_options": detection_options,
             "detections": None,
             "risk_grid": None,
             "georeferencing_summary": None,

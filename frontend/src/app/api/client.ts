@@ -7,6 +7,7 @@ import type {
   JobResultsResponse,
   JobStatusResponse,
 } from '../types/contracts';
+import { prepareUploadPayload } from '../utils/imageUploadPrep';
 
 const API_URL_STORAGE_KEY = 'moonsafe_api_base_url';
 
@@ -601,6 +602,14 @@ export async function checkApiHealth(options?: {
   }
 }
 
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof ApiError && err.kind === 'aborted') ||
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
 export function formatBackendError(err: unknown): FormattedBackendError {
   if (err instanceof ApiError) {
     const detailParts = [
@@ -679,24 +688,38 @@ export async function uploadImage(
   payload: UploadImagePayload,
   signal?: AbortSignal,
 ): Promise<ImageUploadResponse> {
+  if (signal?.aborted) {
+    throw new ApiError('Request was cancelled before it was sent.', 0, 'aborted', {
+      kind: 'aborted',
+    });
+  }
+  const prepared = await prepareUploadPayload(payload);
+  if (signal?.aborted) {
+    throw new ApiError('Request was cancelled.', 0, 'aborted', {
+      kind: 'aborted',
+    });
+  }
   const form = new FormData();
-  form.append('file', payload.file);
-  if (payload.manifest) {
-    form.append('manifest', payload.manifest);
+  form.append('file', prepared.file);
+  if (prepared.manifest) {
+    form.append('manifest', prepared.manifest);
   }
 
   const inlineMeta: Record<string, unknown> = {};
-  if (payload.sourceImageId?.trim()) {
-    inlineMeta.source_image_id = payload.sourceImageId.trim();
+  if (prepared.sourceImageId?.trim()) {
+    inlineMeta.source_image_id = prepared.sourceImageId.trim();
   }
-  if (payload.gsdXMPerPx?.trim()) {
-    inlineMeta.gsd_x_m_per_px = Number(payload.gsdXMPerPx.trim());
+  if (prepared.gsdXMPerPx?.trim()) {
+    const gx = Number(prepared.gsdXMPerPx.trim());
+    inlineMeta.gsd_x_m_per_px = gx;
+    form.append('gsd', String(gx));
   }
-  if (payload.gsdYMPerPx?.trim()) {
-    inlineMeta.gsd_y_m_per_px = Number(payload.gsdYMPerPx.trim());
+  if (prepared.gsdYMPerPx?.trim()) {
+    inlineMeta.gsd_y_m_per_px = Number(prepared.gsdYMPerPx.trim());
   }
-  if (payload.coverage) {
-    inlineMeta.coverage = payload.coverage;
+  if (prepared.coverage) {
+    inlineMeta.coverage = prepared.coverage;
+    form.append('coverage', prepared.coverage.toUpperCase());
   }
   if (Object.keys(inlineMeta).length > 0) {
     form.append('metadata_json', JSON.stringify(inlineMeta));

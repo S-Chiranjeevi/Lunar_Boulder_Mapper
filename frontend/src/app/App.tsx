@@ -16,13 +16,16 @@ import {
 import {
   ApiError,
   buildApiEndpoint,
+  formatBackendError,
   getApiBaseUrl,
   getImagePreviewUrl,
   getJobResults,
   getJobStatus,
+  isAbortError,
   listImages,
   setApiBaseUrl,
   startProcessingJob,
+  uploadImage,
 } from './api/client';
 import { DEMO_NAC_ASSET, DemoScenePanel } from './components/DemoScenePanel';
 import { FloatingTargetBar, type ConsoleCanvasMode } from './components/FloatingTargetBar';
@@ -46,6 +49,7 @@ export function App() {
   const [imagesLoading, setImagesLoading] = useState(true);
 
   const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
+  const [localFiles, setLocalFiles] = useState<Record<string, File>>({});
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [activeSampleId, setActiveSampleId] = useState<string>(SAMPLE_LUNAR_TILES[0].id);
 
@@ -87,6 +91,7 @@ export function App() {
   const [recalcError, setRecalcError] = useState<string | null>(null);
 
   const pollTimerRef = useRef<number | null>(null);
+  const scanAbortRef = useRef<AbortController | null>(null);
 
   const refreshImages = useCallback(async () => {
     setImagesLoading(true);
@@ -122,6 +127,7 @@ export function App() {
       setActiveSampleId(spec.id);
       const sample = await generateSampleLunarTile(spec);
       setLocalPreviews((prev) => ({ ...prev, [sample.metadata.image_id]: sample.previewUrl }));
+      setLocalFiles((prev) => ({ ...prev, [sample.metadata.image_id]: sample.file }));
       setImages((prev) => {
         const filtered = prev.filter((item) => item.image_id !== sample.metadata.image_id);
         return [sample.metadata, ...filtered];
@@ -202,11 +208,12 @@ export function App() {
     setThresholds(next);
   }
 
-  const fetchResults = useCallback(async (jobId: string) => {
+  const fetchResults = useCallback(async (jobId: string, signal?: AbortSignal) => {
     try {
-      const payload = await getJobResults(jobId);
+      const payload = await getJobResults(jobId, signal);
       setResults(payload);
     } catch (err) {
+      if (isAbortError(err) || signal?.aborted) return;
       setJobStartError(
         err instanceof ApiError ? err.message : 'Failed to fetch screening results.',
       );
@@ -214,19 +221,24 @@ export function App() {
   }, []);
 
   const pollJobOnce = useCallback(
-    async (jobId: string) => {
+    async (jobId: string, signal?: AbortSignal) => {
       try {
-        const status = await getJobStatus(jobId);
+        const status = await getJobStatus(jobId, signal);
+        if (signal?.aborted) return false;
         setActiveJob(status);
         if (status.status === 'completed') {
-          void fetchResults(jobId);
+          void fetchResults(jobId, signal);
           return false;
         }
         if (status.status === 'failed') {
+          if (status.error) {
+            setJobStartError(formatBackendError(status.error).summary);
+          }
           return false;
         }
         return true;
-      } catch {
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) return false;
         return false;
       }
     },
@@ -241,7 +253,10 @@ export function App() {
     const scheduleNext = () => {
       pollTimerRef.current = window.setTimeout(async () => {
         if (cancelled) return;
-        const shouldContinue = await pollJobOnce(activeJob.job_id);
+        const shouldContinue = await pollJobOnce(
+          activeJob.job_id,
+          scanAbortRef.current?.signal,
+        );
         if (!cancelled && shouldContinue) scheduleNext();
       }, 1000);
     };
@@ -252,6 +267,24 @@ export function App() {
       if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
     };
   }, [activeJob?.job_id, activeJob?.status, pollJobOnce]);
+
+  useEffect(() => {
+    return () => {
+      scanAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleCancelScan = useCallback(() => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    setIsStartingJob(false);
+    setActiveJob(null);
+    setJobStartError(null);
+  }, []);
 
   function handleUploaded(response: ImageUploadResponse) {
     setApiConnected(true);
@@ -266,8 +299,11 @@ export function App() {
     setSelectedFeature(null);
   }
 
-  function handleLocalRasterLoaded(metadata: ImageMetadata, previewUrl: string) {
+  function handleLocalRasterLoaded(metadata: ImageMetadata, previewUrl: string, file?: File) {
     setLocalPreviews((prev) => ({ ...prev, [metadata.image_id]: previewUrl }));
+    if (file) {
+      setLocalFiles((prev) => ({ ...prev, [metadata.image_id]: file }));
+    }
     setImages((prev) => {
       const filtered = prev.filter((item) => item.image_id !== metadata.image_id);
       return [metadata, ...filtered];
@@ -284,36 +320,92 @@ export function App() {
 
   async function handleStartJob() {
     if (!selectedImageId) return;
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+
     setIsStartingJob(true);
     setJobStartError(null);
     setResults(null);
     setSelectedFeature(null);
 
     try {
-      const created = await startProcessingJob({
-        image_id: selectedImageId,
-        threshold_profile: selectedProfile,
-        thresholds: selectedProfile === 'custom' ? thresholds : undefined,
-        confidence_threshold: layers.minDetectionConfidence,
-      });
+      let targetImageId = selectedImageId;
+      const sampleSpec = SAMPLE_LUNAR_TILES.find((s) => s.id === selectedImageId);
+      const localFile = localFiles[selectedImageId];
+
+      // Auto-upload browser-only sample or local rasters to FastAPI before starting a job.
+      if (sampleSpec || selectedImageId.endsWith('_sample') || selectedImageId.endsWith('_local')) {
+        const currentMeta = images.find((img) => img.image_id === selectedImageId);
+        let fileToUpload = localFile;
+        let metaToUpload = currentMeta;
+        if (!fileToUpload && sampleSpec) {
+          const generated = await generateSampleLunarTile(sampleSpec);
+          fileToUpload = generated.file;
+          metaToUpload = generated.metadata;
+        }
+        if (fileToUpload) {
+          const uploaded = await uploadImage(
+            {
+              file: fileToUpload,
+              sourceImageId: metaToUpload?.source_image_id,
+              gsdXMPerPx:
+                metaToUpload?.gsd_x_m_per_px !== null && metaToUpload?.gsd_x_m_per_px !== undefined
+                  ? String(metaToUpload.gsd_x_m_per_px)
+                  : undefined,
+              gsdYMPerPx:
+                metaToUpload?.gsd_y_m_per_px !== null && metaToUpload?.gsd_y_m_per_px !== undefined
+                  ? String(metaToUpload.gsd_y_m_per_px)
+                  : undefined,
+              coverage: metaToUpload?.coverage,
+            },
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          handleUploaded(uploaded);
+          targetImageId = uploaded.metadata.image_id;
+        }
+      }
+
+      const created = await startProcessingJob(
+        {
+          image_id: targetImageId,
+          threshold_profile: selectedProfile,
+          thresholds: selectedProfile === 'custom' ? thresholds : undefined,
+          confidence_threshold: layers.minDetectionConfidence,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       setActiveJob({
         job_id: created.job_id,
         image_id: created.image_id,
         status: created.status,
         threshold_profile: created.threshold_profile ?? selectedProfile,
       });
-      void pollJobOnce(created.job_id);
+      void pollJobOnce(created.job_id, controller.signal);
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        return;
+      }
+      const isUnreachable =
+        err instanceof ApiError &&
+        (err.status === 0 ||
+          err.kind === 'invalid_response' ||
+          (err.status === 404 && !err.code) ||
+          (err.status >= 500 && !err.code));
       setJobStartError(
         err instanceof ApiError
-          ? err.status === 404 || err.status === 0 || err.status >= 500
+          ? isUnreachable
             ? 'Backend API not reachable — connect FastAPI to run YOLO detection.'
             : err.message
           : 'Failed to submit screening job.',
       );
       setDrawerTab('input');
     } finally {
-      setIsStartingJob(false);
+      if (scanAbortRef.current === controller) {
+        setIsStartingJob(false);
+      }
     }
   }
 
@@ -573,6 +665,7 @@ export function App() {
               isStartingJob={isStartingJob}
               jobStartError={jobStartError}
               onStartJob={() => void handleStartJob()}
+              onCancelJob={handleCancelScan}
               hasCompletedResults={Boolean(results)}
               isRecalculating={isRecalculating}
               recalcError={recalcError}

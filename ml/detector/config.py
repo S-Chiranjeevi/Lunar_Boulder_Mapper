@@ -24,7 +24,7 @@ class DetectorConfig:
     confidence_threshold: float = 0.25
     iou_threshold: float = 0.45
     tile_size: int | tuple[int, int] | None = 640
-    tile_overlap_ratio: float = 0.2
+    tile_overlap_ratio: float = 0.1
     merge_iou_threshold: float = 0.5
     merge_ios_threshold: float = 0.8
     merge_strategy: MergeStrategy = "nms"

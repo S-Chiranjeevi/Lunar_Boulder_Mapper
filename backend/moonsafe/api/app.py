@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import os
@@ -15,6 +16,8 @@ from fastapi import FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from moonsafe.geo import GeoConfig
+
 from .adapters import (
     DefaultDetectorAdapter,
     DefaultRiskGridAdapter,
@@ -26,16 +29,19 @@ from .adapters import (
     RiskGridPort,
 )
 from .errors import MoonSafeAPIError, UnsupportedImageryError
-from .runner import JobRunner
+from .runner import JobRunner, _validate_risk_grid_shape, summarize_georeferencing
 from .schemas import (
     CreateJobRequest,
     ThresholdUpdateRequest,
     build_units_summary,
     format_image_response,
+    resolve_threshold_config,
 )
 from .storage import LocalFileJobStore, StorageBackend
 
 _SUPPORTED_RASTER_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
+_DEFAULT_LROC_GSD_M_PER_PX = 0.5
+_DEFAULT_SCREENSHOT_COVERAGE = "valid"
 
 
 def _job_status_payload(job: Mapping[str, Any]) -> dict[str, Any]:
@@ -47,6 +53,7 @@ def _job_status_payload(job: Mapping[str, Any]) -> dict[str, Any]:
         "created_at": job["created_at"],
         "started_at": job["started_at"],
         "completed_at": job["completed_at"],
+        "threshold_profile": job["threshold_config"].get("threshold_profile"),
         "threshold_config": job["threshold_config"],
         "require_georeferencing": job["require_georeferencing"],
         "error": job["error"],
@@ -88,6 +95,13 @@ def _render_preview_png(image_path: Path, max_dim: int) -> tuple[bytes, int, int
         raise UnsupportedImageryError(f"Could not render preview for {image_path.name}: {exc}") from exc
 
 
+def _configured_cors_origins() -> list[str]:
+    """Read comma-separated browser origins from MOONSAFE_CORS_ORIGINS, defaulting to wildcard."""
+    raw = os.environ.get("MOONSAFE_CORS_ORIGINS", "")
+    origins = list(dict.fromkeys(origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()))
+    return origins or ["*"]
+
+
 def create_app(
     *,
     storage: StorageBackend | None = None,
@@ -122,6 +136,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        warmup_fn = getattr(detector_port, "warmup", None)
+        if callable(warmup_fn):
+            try:
+                warmup_fn()
+            except Exception:
+                pass
         try:
             yield
         finally:
@@ -139,7 +159,7 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=list(cors_origins) if cors_origins is not None else ["*"],
+        allow_origins=list(cors_origins) if cors_origins is not None else _configured_cors_origins(),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -156,12 +176,53 @@ def create_app(
     def health() -> dict[str, Any]:
         return {"status": "ok", "screening_only": True}
 
+    def _parse_upload_metadata(
+        metadata_json: str | None,
+        gsd: float | None,
+        coverage: str | None,
+    ) -> dict[str, Any] | None:
+        explicit: dict[str, Any] = {}
+        if metadata_json is not None and metadata_json.strip():
+            try:
+                parsed = json.loads(metadata_json)
+            except json.JSONDecodeError as exc:
+                raise UnsupportedImageryError(f"Invalid metadata_json payload: {exc}") from exc
+            if not isinstance(parsed, Mapping):
+                raise UnsupportedImageryError("metadata_json must decode to a JSON object")
+            explicit.update(parsed)
+
+        if gsd is not None:
+            if gsd <= 0:
+                raise UnsupportedImageryError("gsd must be a positive number in m/px")
+            explicit.setdefault("gsd_x_m_per_px", float(gsd))
+            explicit.setdefault("gsd_y_m_per_px", float(gsd))
+        if coverage is not None and coverage.strip():
+            explicit.setdefault("coverage", coverage.strip().lower())
+        return explicit or None
+
+    def _load_ingested_metadata(
+        tmp_image: Path,
+        tmp_manifest: Path | None,
+        explicit_meta: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
+        sig = inspect.signature(ingestor_port.load)
+        kwargs: dict[str, Any] = {"manifest_path": tmp_manifest, "metadata": explicit_meta}
+        if "default_gsd" in sig.parameters:
+            kwargs["default_gsd"] = _DEFAULT_LROC_GSD_M_PER_PX
+        if "default_coverage" in sig.parameters:
+            kwargs["default_coverage"] = _DEFAULT_SCREENSHOT_COVERAGE
+        return ingestor_port.load(tmp_image, **kwargs)
+
     @app.post("/api/images", status_code=201)
     async def upload_image(
         file: UploadFile = File(...),
         manifest: UploadFile | None = File(default=None),
         metadata_json: str | None = Form(default=None),
         overwrite: bool = Form(default=False),
+        gsd: float | None = Form(default=None),
+        coverage: str | None = Form(default=None),
+        gsd_query: float | None = Query(default=None, alias="gsd"),
+        coverage_query: str | None = Query(default=None, alias="coverage"),
     ) -> dict[str, Any]:
         filename = Path(file.filename or "upload.bin").name
         ext = Path(filename).suffix.lower()
@@ -176,15 +237,11 @@ def create_app(
             raise UnsupportedImageryError("Uploaded image file is empty")
 
         manifest_bytes = await manifest.read() if manifest is not None else None
-        explicit_meta: Mapping[str, Any] | None = None
-        if metadata_json is not None and metadata_json.strip():
-            try:
-                parsed = json.loads(metadata_json)
-            except json.JSONDecodeError as exc:
-                raise UnsupportedImageryError(f"Invalid metadata_json payload: {exc}") from exc
-            if not isinstance(parsed, Mapping):
-                raise UnsupportedImageryError("metadata_json must decode to a JSON object")
-            explicit_meta = dict(parsed)
+        explicit_meta = _parse_upload_metadata(
+            metadata_json,
+            gsd if gsd is not None else gsd_query,
+            coverage if coverage is not None else coverage_query,
+        )
 
         with tempfile.TemporaryDirectory(prefix="moonsafe_upload_") as tmp_dir:
             tmp_path = Path(tmp_dir)
@@ -195,7 +252,7 @@ def create_app(
                 tmp_manifest = tmp_path / f"{filename}.json"
                 tmp_manifest.write_bytes(manifest_bytes)
 
-            metadata = ingestor_port.load(tmp_image, manifest_path=tmp_manifest, metadata=explicit_meta)
+            metadata = _load_ingested_metadata(tmp_image, tmp_manifest, explicit_meta)
 
         # Avoid silent overwrite when different uploads share a filename without an explicit image_id.
         has_explicit_id = bool(explicit_meta and explicit_meta.get("image_id"))
@@ -219,6 +276,81 @@ def create_app(
             overwrite=overwrite,
         )
         return format_image_response(stored.metadata, created_at=stored.created_at)
+
+    @app.post("/predict")
+    @app.post("/api/predict")
+    async def predict_boulders(
+        file: UploadFile = File(...),
+        manifest: UploadFile | None = File(default=None),
+        metadata_json: str | None = Form(default=None),
+        gsd: float | None = Form(default=None),
+        coverage: str | None = Form(default=None),
+        gsd_query: float | None = Query(default=None, alias="gsd"),
+        coverage_query: str | None = Query(default=None, alias="coverage"),
+        confidence_threshold: float = Form(default=0.25),
+        threshold_profile: str = Form(default="lander"),
+    ) -> dict[str, Any]:
+        """Synchronous detection endpoint returning compact JSON without base64 blobs."""
+        filename = Path(file.filename or "upload.bin").name
+        ext = Path(filename).suffix.lower()
+        if ext not in _SUPPORTED_RASTER_EXTENSIONS:
+            raise UnsupportedImageryError(
+                f"Unsupported image extension {ext!r}; supported extensions: {sorted(_SUPPORTED_RASTER_EXTENSIONS)}",
+                details={"filename": filename, "supported_extensions": sorted(_SUPPORTED_RASTER_EXTENSIONS)},
+            )
+
+        image_bytes = await file.read()
+        if not image_bytes:
+            raise UnsupportedImageryError("Uploaded image file is empty")
+
+        manifest_bytes = await manifest.read() if manifest is not None else None
+        explicit_meta = _parse_upload_metadata(
+            metadata_json,
+            gsd if gsd is not None else gsd_query,
+            coverage if coverage is not None else coverage_query,
+        )
+        threshold_config = resolve_threshold_config(threshold_profile)
+
+        with tempfile.TemporaryDirectory(prefix="moonsafe_predict_") as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            tmp_image = tmp_path / filename
+            tmp_image.write_bytes(image_bytes)
+            tmp_manifest: Path | None = None
+            if manifest_bytes is not None:
+                tmp_manifest = tmp_path / f"{filename}.json"
+                tmp_manifest.write_bytes(manifest_bytes)
+
+            metadata = _load_ingested_metadata(tmp_image, tmp_manifest, explicit_meta)
+            detector_port.check_available()
+            raw_detections = list(
+                detector_port.detect(
+                    tmp_image,
+                    metadata,
+                    options={"confidence_threshold": float(confidence_threshold)},
+                )
+            )
+
+        detections = geo_port.map_detections(metadata, raw_detections, config=GeoConfig())
+        georef_summary = summarize_georeferencing(metadata, detections)
+        raw_grid = risk_port.compute_risk_grid(metadata, detections, threshold_config=threshold_config)
+        risk_grid = _validate_risk_grid_shape(raw_grid, metadata["image_id"], threshold_config)
+        coord_frame = georef_summary["coordinate_frame"]
+        resolution_m_per_px = metadata.get("gsd_x_m_per_px") or metadata.get("gsd_y_m_per_px")
+
+        return {
+            "image_id": metadata["image_id"],
+            "status": "completed",
+            "screening_only": True,
+            "resolution_m_per_px": resolution_m_per_px,
+            "coverage": str(metadata.get("coverage", _DEFAULT_SCREENSHOT_COVERAGE)).upper(),
+            "coordinate_frame": coord_frame,
+            "units": build_units_summary(coord_frame),
+            "image_metadata": metadata,
+            "detections": detections,
+            "risk_grid": risk_grid,
+            "threshold_config": threshold_config,
+            "georeferencing_summary": georef_summary,
+        }
 
     @app.get("/api/images")
     def list_images() -> dict[str, Any]:
@@ -290,6 +422,9 @@ def create_app(
             "image_id": job["image_id"],
             "status": job["status"],
             "screening_only": True,
+            "resolution_m_per_px": stored_image.metadata.get("gsd_x_m_per_px")
+            or stored_image.metadata.get("gsd_y_m_per_px"),
+            "coverage": stored_image.metadata.get("coverage"),
             "coordinate_frame": coord_frame,
             "units": build_units_summary(coord_frame),
             "image_metadata": stored_image.metadata,
