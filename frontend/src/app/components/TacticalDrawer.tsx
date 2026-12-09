@@ -286,9 +286,9 @@ export function TacticalDrawer({
           file: imageFile,
           manifest: manifestFile,
           sourceImageId,
-          gsdXMPerPx: gsdX,
-          gsdYMPerPx: gsdY,
-          coverage,
+          gsdXMPerPx: gsdX.trim() || "0.5",
+          gsdYMPerPx: gsdY.trim() || gsdX.trim() || "0.5",
+          coverage: coverage || "valid",
         },
         controller.signal,
       );
