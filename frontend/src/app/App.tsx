@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Search, Sparkles, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {
   LeafletMapCanvas,
   LunarObservatory3D,
@@ -87,6 +95,7 @@ export function App() {
   const [activeJob, setActiveJob] = useState<JobStatusResponse | null>(null);
 
   const [results, setResults] = useState<JobResultsResponse | null>(null);
+  const [verdictDismissed, setVerdictDismissed] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
   const [recalcError, setRecalcError] = useState<string | null>(null);
 
@@ -212,6 +221,7 @@ export function App() {
     try {
       const payload = await getJobResults(jobId, signal);
       setResults(payload);
+      setVerdictDismissed(false);
     } catch (err) {
       if (isAbortError(err) || signal?.aborted) return;
       setJobStartError(
@@ -432,6 +442,7 @@ export function App() {
         buildApiEndpoint('/api'),
       );
       setResults((prev) => (prev ? { ...prev, risk_grid: updated.risk_grid } : prev));
+      setVerdictDismissed(false);
       setSelectedFeature(null);
     } catch (err) {
       setRecalcError(err instanceof Error ? err.message : 'Threshold recalculation failed.');
@@ -457,6 +468,49 @@ export function App() {
           results.risk_grid.cells.length) *
         100
       : null;
+
+  const landingVerdict = useMemo(() => {
+    const cells = results?.risk_grid.cells ?? [];
+    if (!results || cells.length === 0 || safeTerrainPct === null) {
+      return null;
+    }
+
+    const totalCells = cells.length;
+    const safeCells = cells.filter((c) => c.class === 'safe').length;
+    const uncertainCells = cells.filter((c) => c.class === 'uncertain').length;
+    const pctText = safeTerrainPct.toFixed(1);
+    const profileLabel = selectedProfile.toUpperCase();
+
+    if (uncertainCells === totalCells) {
+      return {
+        tone: 'purple' as const,
+        title: 'UNVERIFIED TERRAIN — CANNOT CONFIRM LANDING SAFETY',
+        subtitle: `${uncertainCells}/${totalCells} uncertain cells · ${visibleDetectionsCount} boulders · ${profileLabel} profile`,
+      };
+    }
+
+    if (safeTerrainPct >= 50) {
+      return {
+        tone: 'emerald' as const,
+        title: `SAFE TO LAND — ${pctText}% CLEAR TERRAIN`,
+        subtitle: `${safeCells}/${totalCells} safe cells · ${visibleDetectionsCount} boulders · ${profileLabel} profile`,
+      };
+    }
+
+    if (safeTerrainPct >= 20) {
+      return {
+        tone: 'amber' as const,
+        title: `CAUTION — LIMITED SAFE ZONES (${pctText}% CLEAR)`,
+        subtitle: `${safeCells}/${totalCells} safe cells · ${visibleDetectionsCount} boulders · ${profileLabel} profile`,
+      };
+    }
+
+    return {
+      tone: 'red' as const,
+      title: `NOT SAFE TO LAND — HIGH BOULDER HAZARD (${pctText}% SAFE)`,
+      subtitle: `${safeCells}/${totalCells} safe cells · ${visibleDetectionsCount} boulders · ${profileLabel} profile`,
+    };
+  }, [results, safeTerrainPct, visibleDetectionsCount, selectedProfile]);
 
   const previewUrl = selectedImage
     ? (localPreviews[selectedImage.image_id] ?? getImagePreviewUrl(selectedImage.image_id))
@@ -737,6 +791,49 @@ export function App() {
                 ))}
               </div>
             </div>
+          </div>
+        )}
+        {landingVerdict && !verdictDismissed && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-xl border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 hud-animate-in ${
+              landingVerdict.tone === 'emerald'
+                ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-100'
+                : landingVerdict.tone === 'amber'
+                  ? 'bg-amber-950/90 border-amber-400/60 text-amber-100'
+                  : landingVerdict.tone === 'red'
+                    ? 'bg-red-950/90 border-red-400/60 text-red-100'
+                    : 'bg-purple-950/90 border-purple-400/60 text-purple-100'
+            }`}
+          >
+            {landingVerdict.tone === 'emerald' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
+            ) : landingVerdict.tone === 'red' ? (
+              <ShieldAlert className="w-5 h-5 text-red-300 shrink-0" />
+            ) : (
+              <AlertTriangle
+                className={`w-5 h-5 shrink-0 ${
+                  landingVerdict.tone === 'amber' ? 'text-amber-300' : 'text-purple-300'
+                }`}
+              />
+            )}
+            <div className="min-w-0">
+              <div className="font-mono text-xs font-bold tracking-wide">
+                {landingVerdict.title}
+              </div>
+              <div className="font-mono text-[11px] opacity-85 truncate">
+                {landingVerdict.subtitle}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVerdictDismissed(true)}
+              aria-label="Dismiss landing verdict"
+              className="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
       </main>
