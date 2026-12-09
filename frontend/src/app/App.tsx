@@ -37,6 +37,7 @@ import {
 } from './api/client';
 import { DEMO_NAC_ASSET, DemoScenePanel } from './components/DemoScenePanel';
 import { FloatingTargetBar, type ConsoleCanvasMode } from './components/FloatingTargetBar';
+import { LunarCoverHero } from './components/LunarCoverHero';
 import { ShellHeader } from './components/ShellHeader';
 import { TacticalDrawer, type DrawerTab } from './components/TacticalDrawer';
 import {
@@ -61,6 +62,7 @@ export function App() {
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [activeSampleId, setActiveSampleId] = useState<string>(SAMPLE_LUNAR_TILES[0].id);
 
+  const [showCover, setShowCover] = useState(true);
   const [canvasMode, setCanvasMode] = useState<ConsoleCanvasMode>('orbit3d');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview');
@@ -539,9 +541,49 @@ export function App() {
         apiConnected={apiConnected}
         apiBaseUrl={apiBaseUrl}
         onSaveApiBaseUrl={handleSaveApiBaseUrl}
+        showCover={showCover}
+        onOpenCover={() => setShowCover(true)}
+        onOpenWorkbench={() => setShowCover(false)}
       />
 
-      {/* Full-Viewport Cosmic Stage with Floating HUD Overlays */}
+      {showCover ? (
+        <LunarCoverHero
+          onLaunchMapper={() => {
+            setShowCover(false);
+            setDrawerOpen(true);
+            setDrawerTab('input');
+            setDemoPanelOpen(false);
+          }}
+          onTrySampleScene={() => {
+            setShowCover(false);
+            setCanvasMode('map2d');
+            setDrawerOpen(true);
+            setDrawerTab('overview');
+            setDemoPanelOpen(true);
+          }}
+          onOpenDetectionMap={() => {
+            setShowCover(false);
+            setCanvasMode('map2d');
+            setDrawerOpen(true);
+            setDrawerTab('overview');
+            setDemoPanelOpen(false);
+          }}
+          onOpenThresholds={() => {
+            setShowCover(false);
+            setDrawerOpen(true);
+            setDrawerTab('thresholds');
+            setDemoPanelOpen(false);
+          }}
+          onOpenMissionProfiles={() => {
+            handleSelectProfile(selectedProfile === 'lander' ? 'rover' : 'lander');
+            setShowCover(false);
+            setDrawerOpen(true);
+            setDrawerTab('overview');
+            setDemoPanelOpen(false);
+          }}
+        />
+      ) : (
+      /* Full-Viewport Cosmic Stage with Floating HUD Overlays */
       <main className="relative flex-1 min-h-[560px] overflow-hidden">
         {/* Background Full-Bleed Canvas: 3D Lunar Observatory OR Authoritative 2D Leaflet HUD */}
         <div
@@ -739,104 +781,106 @@ export function App() {
             <span>HUD PANEL</span>
           </button>
         )}
-
-        {/* Ctrl+K Quick Search Palette */}
-        {searchOpen && (
-          <div
-            className="fixed inset-0 z-[700] bg-black/70 backdrop-blur-sm flex items-start justify-center pt-20 px-4"
-            onClick={() => setSearchOpen(false)}
-          >
-            <div
-              className="ms-panel hud-reticle w-full max-w-md p-4 flex flex-col gap-3 hud-animate-in"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center gap-2 border-b border-sky-400/20 pb-2">
-                <Search className="w-4 h-4 text-sky-400" />
-                <input
-                  type="text"
-                  autoFocus
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search lunar region or NAC product ID…"
-                  className="bg-transparent text-sm text-slate-100 outline-none flex-1 font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSearchOpen(false)}
-                  className="text-slate-400 hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto hud-scroll">
-                {filteredSearchSamples.map((spec) => (
-                  <button
-                    key={spec.id}
-                    type="button"
-                    onClick={() => {
-                      void handleSelectSampleTarget(spec, false);
-                      setSearchOpen(false);
-                    }}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 hover:border-sky-400/50 text-left cursor-pointer"
-                  >
-                    <div>
-                      <div className="text-xs font-semibold text-slate-100">{spec.label}</div>
-                      <div className="font-mono text-[10px] text-slate-400">
-                        {spec.regionSubtitle}
-                      </div>
-                    </div>
-                    <span className="font-mono text-[10px] text-sky-300">{spec.shortTag}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-        {landingVerdict && !verdictDismissed && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-xl border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 hud-animate-in ${
-              landingVerdict.tone === 'emerald'
-                ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-100'
-                : landingVerdict.tone === 'amber'
-                  ? 'bg-amber-950/90 border-amber-400/60 text-amber-100'
-                  : landingVerdict.tone === 'red'
-                    ? 'bg-red-950/90 border-red-400/60 text-red-100'
-                    : 'bg-purple-950/90 border-purple-400/60 text-purple-100'
-            }`}
-          >
-            {landingVerdict.tone === 'emerald' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
-            ) : landingVerdict.tone === 'red' ? (
-              <ShieldAlert className="w-5 h-5 text-red-300 shrink-0" />
-            ) : (
-              <AlertTriangle
-                className={`w-5 h-5 shrink-0 ${
-                  landingVerdict.tone === 'amber' ? 'text-amber-300' : 'text-purple-300'
-                }`}
-              />
-            )}
-            <div className="min-w-0">
-              <div className="font-mono text-xs font-bold tracking-wide">
-                {landingVerdict.title}
-              </div>
-              <div className="font-mono text-[11px] opacity-85 truncate">
-                {landingVerdict.subtitle}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setVerdictDismissed(true)}
-              aria-label="Dismiss landing verdict"
-              className="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
       </main>
+      )}
+
+      {/* Ctrl+K Quick Search Palette */}
+      {searchOpen && (
+        <div
+          className="fixed inset-0 z-[700] bg-black/75 backdrop-blur-sm flex items-start justify-center pt-20 px-4"
+          onClick={() => setSearchOpen(false)}
+        >
+          <div
+            className="ms-panel hud-reticle w-full max-w-md p-4 flex flex-col gap-3 hud-animate-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 border-b border-sky-400/20 pb-2">
+              <Search className="w-4 h-4 text-sky-400" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search lunar region or NAC product ID…"
+                className="bg-transparent text-sm text-slate-100 outline-none flex-1 font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto hud-scroll">
+              {filteredSearchSamples.map((spec) => (
+                <button
+                  key={spec.id}
+                  type="button"
+                  onClick={() => {
+                    void handleSelectSampleTarget(spec, false);
+                    setShowCover(false);
+                    setSearchOpen(false);
+                  }}
+                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 hover:border-sky-400/50 text-left cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-semibold text-slate-100">{spec.label}</div>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      {spec.regionSubtitle}
+                    </div>
+                  </div>
+                  <span className="font-mono text-[10px] text-sky-300">{spec.shortTag}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {!showCover && landingVerdict && !verdictDismissed && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-xl border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 hud-animate-in ${
+            landingVerdict.tone === 'emerald'
+              ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-100'
+              : landingVerdict.tone === 'amber'
+                ? 'bg-amber-950/90 border-amber-400/60 text-amber-100'
+                : landingVerdict.tone === 'red'
+                  ? 'bg-red-950/90 border-red-400/60 text-red-100'
+                  : 'bg-purple-950/90 border-purple-400/60 text-purple-100'
+          }`}
+        >
+          {landingVerdict.tone === 'emerald' ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
+          ) : landingVerdict.tone === 'red' ? (
+            <ShieldAlert className="w-5 h-5 text-red-300 shrink-0" />
+          ) : (
+            <AlertTriangle
+              className={`w-5 h-5 shrink-0 ${
+                landingVerdict.tone === 'amber' ? 'text-amber-300' : 'text-purple-300'
+              }`}
+            />
+          )}
+          <div className="min-w-0">
+            <div className="font-mono text-xs font-bold tracking-wide">
+              {landingVerdict.title}
+            </div>
+            <div className="font-mono text-[11px] opacity-85 truncate">
+              {landingVerdict.subtitle}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVerdictDismissed(true)}
+            aria-label="Dismiss landing verdict"
+            className="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

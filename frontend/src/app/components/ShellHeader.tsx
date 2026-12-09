@@ -1,11 +1,8 @@
 import { useState } from 'react';
 import {
-  CheckCircle2,
+  ChevronDown,
   Download,
-  Plug,
-  Radar,
   Search,
-  WifiOff,
 } from 'lucide-react';
 import type { ImageMetadata, ThresholdProfile } from '../types/contracts';
 
@@ -20,12 +17,15 @@ interface ShellHeaderProps {
   apiConnected: boolean | null;
   apiBaseUrl: string;
   onSaveApiBaseUrl: (url: string) => void;
+  showCover: boolean;
+  onOpenCover: () => void;
+  onOpenWorkbench: () => void;
 }
 
 const PRESET_PILLS: Array<{ key: ThresholdProfile; label: string }> = [
-  { key: 'lander', label: 'VIKRAM-CLASS LANDER' },
-  { key: 'rover', label: 'PRAGYAN-CLASS ROVER' },
-  { key: 'custom', label: 'CUSTOM' },
+  { key: 'lander', label: 'Lander' },
+  { key: 'rover', label: 'Rover' },
+  { key: 'custom', label: 'Custom' },
 ];
 
 export function ShellHeader({
@@ -39,6 +39,9 @@ export function ShellHeader({
   apiConnected,
   apiBaseUrl,
   onSaveApiBaseUrl,
+  showCover,
+  onOpenCover,
+  onOpenWorkbench,
 }: ShellHeaderProps) {
   const [showApiConfig, setShowApiConfig] = useState(false);
   const [draftUrl, setDraftUrl] = useState(apiBaseUrl);
@@ -47,8 +50,8 @@ export function ShellHeader({
     selectedImage &&
     selectedImage.gsd_x_m_per_px !== null &&
     selectedImage.gsd_y_m_per_px !== null
-      ? `RES: ${selectedImage.gsd_x_m_per_px.toFixed(2)} m/px`
-      : 'RES: UNSCALED';
+      ? `${selectedImage.gsd_x_m_per_px.toFixed(2)} m/px`
+      : 'Unscaled';
 
   function handleSaveUrl(e: React.FormEvent) {
     e.preventDefault();
@@ -57,31 +60,117 @@ export function ShellHeader({
   }
 
   return (
-    <header className="relative z-40 border-b border-sky-400/20 bg-[#03060c]/90 backdrop-blur-md shrink-0">
-      <div className="min-h-[56px] lg:h-[56px] px-3 sm:px-4 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
-        {/* Left: Mission Badge, Search Trigger, Resolution, API Status */}
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-500/10 border border-sky-400/35 shrink-0">
-            <Radar className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            <span className="font-mono text-[10px] xl:text-[11px] font-semibold tracking-wider text-sky-200 whitespace-nowrap">
-              SW-1 // LUNAR BOULDER HAZARD MAPPER
-            </span>
-          </div>
+    <header className="relative z-40 bg-black border-b border-white/[0.12] shrink-0">
+      <div className="min-h-[58px] lg:h-[58px] px-4 sm:px-6 py-2 lg:py-0 grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-center gap-3">
+        {/* Left: Explore / Cover toggle + sleek rectangular Search trigger */}
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={showCover ? onOpenWorkbench : onOpenCover}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-white hover:text-slate-300 transition cursor-pointer shrink-0"
+            title={showCover ? 'Open interactive hazard workbench' : 'Return to MoonSafe cover page'}
+          >
+            <span>{showCover ? 'Explore' : 'Cover'}</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                showCover ? '-rotate-90' : ''
+              }`}
+            />
+          </button>
+
+          {!showCover && (
+            <button
+              type="button"
+              onClick={onOpenWorkbench}
+              className="hidden sm:inline-flex items-center text-xs font-medium text-slate-300 hover:text-white transition cursor-pointer shrink-0"
+            >
+              Overview
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onOpenSearch}
-            className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-900/90 border border-slate-700/80 hover:border-sky-400/50 font-mono text-[10px] text-slate-300 transition cursor-pointer shrink-0"
+            className="inline-flex items-center justify-between gap-4 px-3 py-1.5 min-w-[150px] sm:min-w-[190px] rounded-[4px] bg-[#111317] border border-white/15 hover:border-white/35 text-xs text-slate-300 transition cursor-pointer shrink-0"
             title="Search lunar scenes & presets (Ctrl+K)"
           >
-            <Search className="w-3 h-3 text-sky-400" />
-            <span>Search</span>
-            <kbd className="px-1 rounded bg-slate-800 text-[9px] text-slate-400">Ctrl+K</kbd>
+            <span className="inline-flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-slate-400" />
+              <span className="text-slate-300">Search</span>
+            </span>
+            <kbd className="font-mono text-[10px] text-slate-400">Ctrl+K</kbd>
           </button>
 
-          <span className="px-2 py-0.5 rounded bg-slate-900 border border-sky-400/20 font-mono text-[10px] text-sky-300 whitespace-nowrap shrink-0">
-            {resText}
+          {!showCover && (
+            <span
+              className="hidden xl:inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#94a3b8] whitespace-nowrap"
+              title={`Active resolution: ${resText} · Boulders: ${totalBoulders} · Safe: ${
+                safeTerrainPct !== null ? `${safeTerrainPct.toFixed(1)}%` : '--%'
+              }`}
+            >
+              <span>{resText}</span>
+              <span className="text-white/20">|</span>
+              <span>{totalBoulders} rocks</span>
+              {safeTerrainPct !== null && (
+                <>
+                  <span className="text-white/20">|</span>
+                  <span className="text-emerald-400">{safeTerrainPct.toFixed(1)}% safe</span>
+                </>
+              )}
+            </span>
+          )}
+        </div>
+
+        {/* Center: Centered Mission Emblem + MOONSAFE // LRO NAC title */}
+        <button
+          type="button"
+          onClick={onOpenCover}
+          className="hidden lg:inline-flex items-center justify-center gap-2.5 px-2 py-1 text-white hover:opacity-90 transition cursor-pointer justify-self-center"
+          title="MoonSafe Cover Page"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className="shrink-0"
+          >
+            <circle cx="12" cy="12" r="9.5" stroke="rgba(255,255,255,0.85)" strokeWidth="1.4" />
+            <circle cx="12" cy="12" r="4.5" fill="#1b1f26" stroke="rgba(255,255,255,0.4)" strokeWidth="1" />
+            <path d="M2.5 14.5C7 9.5 17 7.5 22 9.5" stroke="#d83933" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="17.5" cy="8.5" r="1.5" fill="#d83933" />
+          </svg>
+          <span className="font-sans text-[13px] font-bold tracking-[-0.02em] text-white whitespace-nowrap">
+            MOONSAFE <span className="font-mono text-[11px] font-normal text-[#94a3b8] ml-1">// LRO NAC</span>
           </span>
+        </button>
+
+        {/* Right: Profile Selector, API LIVE Pill, Export GeoJSON */}
+        <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-2.5 shrink-0">
+          <div
+            role="group"
+            aria-label="Mission vehicle class preset"
+            className="inline-flex items-center rounded-[4px] bg-[#111317] border border-white/15 p-0.5 shrink-0"
+          >
+            {PRESET_PILLS.map((pill) => {
+              const active = selectedProfile === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => onSelectProfile(pill.key)}
+                  className={`px-2.5 py-1 rounded-[3px] text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-black font-semibold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
 
           <button
             type="button"
@@ -89,81 +178,49 @@ export function ShellHeader({
               setDraftUrl(apiBaseUrl);
               setShowApiConfig((prev) => !prev);
             }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] border transition cursor-pointer whitespace-nowrap shrink-0 ${
-              apiConnected === true
-                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                : apiConnected === false
-                  ? 'bg-slate-900 border-amber-500/35 text-amber-200'
-                  : 'bg-slate-900 border-slate-700 text-slate-400'
-            }`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#111317] border border-white/15 hover:border-white/35 text-xs font-medium text-white transition cursor-pointer whitespace-nowrap shrink-0"
             title="Configure FastAPI Backend URL"
           >
-            {apiConnected === true ? (
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-            ) : apiConnected === false ? (
-              <WifiOff className="w-3 h-3 text-amber-400" />
-            ) : (
-              <Plug className="w-3 h-3" />
-            )}
-            <span>
-              {apiConnected === true
-                ? 'API LIVE'
-                : apiConnected === false
-                  ? 'STATIC HUD'
-                  : 'CHECKING'}
+            <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-slate-200">
+              API
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
+                apiConnected === true
+                  ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/40'
+                  : apiConnected === false
+                    ? 'bg-[#d83933]/20 text-[#ff8b86] border border-[#d83933]/50'
+                    : 'bg-white/10 text-slate-300 border border-white/15'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  apiConnected === true
+                    ? 'bg-emerald-400'
+                    : apiConnected === false
+                      ? 'bg-[#d83933]'
+                      : 'bg-slate-400'
+                }`}
+              />
+              <span>
+                {apiConnected === true
+                  ? 'LIVE'
+                  : apiConnected === false
+                    ? 'OFFLINE'
+                    : 'INIT'}
+              </span>
             </span>
           </button>
-        </div>
-
-        {/* Center: Mission Preset Switcher Pills */}
-        <div
-          role="group"
-          aria-label="Mission vehicle class preset"
-          className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-900/90 border border-sky-400/20 shrink-0"
-        >
-          {PRESET_PILLS.map((pill) => {
-            const active = selectedProfile === pill.key;
-            return (
-              <button
-                key={pill.key}
-                type="button"
-                onClick={() => onSelectProfile(pill.key)}
-                className={`px-2 py-1 rounded-md font-mono text-[10px] font-medium tracking-wide transition cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/60 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Right: Telemetry Counters & Export CTA */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden xl:flex items-center gap-1.5 font-mono text-[10px] whitespace-nowrap">
-            <div className="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-700/80 whitespace-nowrap">
-              <span className="text-slate-400 mr-1">BOULDERS</span>
-              <span className="text-sky-300 font-semibold">{totalBoulders}</span>
-            </div>
-            <div className="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-700/80 whitespace-nowrap">
-              <span className="text-slate-400 mr-1">SAFE</span>
-              <span className="text-emerald-300 font-semibold">
-                {safeTerrainPct !== null ? `${safeTerrainPct.toFixed(1)}%` : '--%'}
-              </span>
-            </div>
-          </div>
 
           <button
             type="button"
             onClick={onExportReport}
             disabled={!selectedImage}
-            className="ms-btn-primary text-[10px] font-mono tracking-wide py-1.5 px-2.5 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-white/20 bg-transparent hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap"
             title="Export screening report JSON (image_px or lunar_local_m, non-Earth)"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>EXPORT GEOJSON / REPORT</span>
+            <Download className="w-3.5 h-3.5 text-slate-300" />
+            <span>Export GeoJSON</span>
           </button>
         </div>
       </div>
@@ -171,22 +228,25 @@ export function ShellHeader({
       {showApiConfig && (
         <form
           onSubmit={handleSaveUrl}
-          className="px-4 py-2.5 bg-slate-950/95 border-t border-sky-400/20 flex flex-col sm:flex-row sm:items-center gap-2 text-xs"
+          className="px-4 sm:px-6 py-2.5 bg-[#0a0b0d] border-t border-white/[0.12] flex flex-col sm:flex-row sm:items-center gap-2 text-xs"
         >
           <label className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
-            <span className="font-mono text-[11px] text-sky-300 shrink-0">
-              FASTAPI ENDPOINT:
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#94a3b8] shrink-0">
+              FastAPI Endpoint
             </span>
             <input
               type="url"
               value={draftUrl}
               onChange={(e) => setDraftUrl(e.target.value)}
-              placeholder="Leave blank for same-origin /api, or enter https://your-api.example.com"
-              className="ms-input text-xs font-mono py-1"
+              placeholder="Leave blank for same-origin /api, or enter http://localhost:8000"
+              className="ms-input text-xs font-mono py-1.5 rounded-[4px] bg-black border-white/20"
             />
           </label>
           <div className="flex items-center gap-2 shrink-0">
-            <button type="submit" className="ms-btn-primary text-xs py-1 px-3">
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-[4px] bg-[#d83933] hover:bg-[#b92b27] text-white text-xs font-semibold transition cursor-pointer"
+            >
               Connect
             </button>
             <button
@@ -196,7 +256,7 @@ export function ShellHeader({
                 onSaveApiBaseUrl('');
                 setShowApiConfig(false);
               }}
-              className="ms-btn-secondary text-xs py-1 px-3"
+              className="px-3 py-1.5 rounded-[4px] border border-white/20 hover:bg-white/10 text-slate-200 text-xs font-medium transition cursor-pointer"
             >
               Reset
             </button>

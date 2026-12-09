@@ -8,11 +8,17 @@
 @layer base {
   html,
   body {
-    background-color: #03060c;
+    background-color: #000000;
     color: var(--ms-text-primary);
     font-family: var(--ms-font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.03em;
   }
 
   code,
@@ -22,6 +28,15 @@
     font-family: var(--ms-font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+.nasa-eyebrow {
+  font-family: var(--ms-font-mono);
+  font-size: 10px;
+  line-height: 1.25;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #94a3b8;
 }
 
 /* Deep-space Floating Glassmorphic HUD Panels (TransitLens-inspired) */
