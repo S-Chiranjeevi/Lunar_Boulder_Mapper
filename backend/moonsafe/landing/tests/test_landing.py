@@ -312,6 +312,54 @@ class JointLandingAdvisorTests(unittest.TestCase):
         self.assertEqual(rec["min_detection_confidence"], 0.35)
         self.assertEqual(rec["unsafe_boulder_count"], 1)
 
+    def test_automatic_failover_to_second_gemini_api_key_on_429(self) -> None:
+        calls: list[str] = []
+
+        def _transport(url, body, headers, timeout):  # type: ignore[no-untyped-def]
+            key = headers.get("x-goog-api-key", "")
+            calls.append(key)
+            if key == "key-one-exhausted":
+                raise GeminiAdvisorError("Quota exceeded", upstream_status=429)
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "vehicle_name": "Vikram Lander",
+                                            "vehicle_type": "lander",
+                                            "ground_clearance_m": 0.5,
+                                            "caution_boulder_size_m": 0.4,
+                                            "unsafe_boulder_size_m": 0.8,
+                                            "max_density_per_100m2": 3.0,
+                                            "min_detection_confidence": 0.35,
+                                            "cell_size_m": 10.0,
+                                            "assistant_reply": "Switched to backup key cleanly.",
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+        with patch.dict(
+            os.environ,
+            {
+                "MOONSAFE_DISABLE_DOTENV": "1",
+                "GEMINI_API_KEY": "key-one-exhausted",
+                "GEMINI_API_KEY_2": "key-two-healthy",
+            },
+            clear=True,
+        ):
+            client = GeminiLandingClient(model="gemini-2.5-flash", transport=_transport)
+            res = recommend_thresholds_for_vehicle("Vikram Lander", gemini_client=client)
+            self.assertEqual(calls, ["key-one-exhausted", "key-two-healthy"])
+            self.assertEqual(res["vehicle_name"], "Vikram Lander")
+
 
 if __name__ == "__main__":
     unittest.main()

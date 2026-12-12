@@ -35,19 +35,39 @@ class GeminiAdvisorError(RuntimeError):
         self.upstream_status = upstream_status
 
 
-def resolve_gemini_api_key(override_key: str | None = None) -> str | None:
-    """Resolve a non-empty Gemini API key from request override, env, or ``.env``."""
+def resolve_gemini_api_keys(override_key: str | None = None) -> list[str]:
+    """Resolve ordered, deduplicated Gemini API keys from override, env, or ``.env``."""
     dotenv_vars = read_project_dotenv()
-    for raw in (
+    raw_sources = (
         override_key,
+        os.environ.get("GEMINI_API_KEYS"),
         os.environ.get("GEMINI_API_KEY"),
+        os.environ.get("GEMINI_API_KEY_2"),
+        os.environ.get("GEMINI_API_KEY_3"),
         os.environ.get("GOOGLE_API_KEY"),
+        os.environ.get("GOOGLE_API_KEY_2"),
+        dotenv_vars.get("GEMINI_API_KEYS"),
         dotenv_vars.get("GEMINI_API_KEY"),
+        dotenv_vars.get("GEMINI_API_KEY_2"),
+        dotenv_vars.get("GEMINI_API_KEY_3"),
         dotenv_vars.get("GOOGLE_API_KEY"),
-    ):
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    return None
+        dotenv_vars.get("GOOGLE_API_KEY_2"),
+    )
+    keys: list[str] = []
+    for raw in raw_sources:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        for part in raw.split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned not in keys:
+                keys.append(cleaned)
+    return keys
+
+
+def resolve_gemini_api_key(override_key: str | None = None) -> str | None:
+    """Resolve the primary Gemini API key from request override, env, or ``.env``."""
+    keys = resolve_gemini_api_keys(override_key)
+    return keys[0] if keys else None
 
 
 def resolve_gemini_model(override_model: str | None = None) -> str:
@@ -66,9 +86,10 @@ def resolve_gemini_model(override_model: str | None = None) -> str:
 
 def gemini_status_summary() -> dict[str, Any]:
     """Return safe configuration status without revealing secrets."""
-    key = resolve_gemini_api_key()
+    keys = resolve_gemini_api_keys()
     return {
-        "configured": key is not None,
+        "configured": len(keys) > 0,
+        "configured_key_count": len(keys),
         "default_model": resolve_gemini_model(),
         "byok_supported": True,
         "screening_only": True,
@@ -668,35 +689,41 @@ class GeminiLandingClient:
         *,
         required_list_key: str | None = "candidates",
     ) -> dict[str, Any]:
-        api_key = resolve_gemini_api_key(self._explicit_key)
-        if not api_key:
+        api_keys = resolve_gemini_api_keys(self._explicit_key)
+        if not api_keys:
             raise GeminiNotConfiguredError(
                 "Gemini API key is not configured. Set GEMINI_API_KEY in .env "
                 "or supply a key in the UI."
             )
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        }
         models_to_try = [self._model] + [
             m for m in _FALLBACK_GEMINI_MODELS if m != self._model
         ]
         last_exc: GeminiAdvisorError | None = None
-        for idx, candidate_model in enumerate(models_to_try):
+        for model_idx, candidate_model in enumerate(models_to_try):
             url = f"{_GEMINI_API_BASE}/{candidate_model}:generateContent"
-            try:
-                raw_response = self._transport(url, payload, headers, self._timeout_s)
-                self._last_used_model = candidate_model
-                return _parse_gemini_structured_response(
-                    raw_response,
-                    required_list_key=required_list_key,
-                )
-            except GeminiAdvisorError as exc:
-                last_exc = exc
-                if exc.upstream_status in {404, 429, 500, 503, 504} and idx < len(models_to_try) - 1:
-                    time.sleep(0.4)
-                    continue
-                raise
+            for key_idx, api_key in enumerate(api_keys):
+                headers = {
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                }
+                try:
+                    raw_response = self._transport(url, payload, headers, self._timeout_s)
+                    self._last_used_model = candidate_model
+                    return _parse_gemini_structured_response(
+                        raw_response,
+                        required_list_key=required_list_key,
+                    )
+                except GeminiAdvisorError as exc:
+                    last_exc = exc
+                    has_more_keys = key_idx < len(api_keys) - 1
+                    if exc.upstream_status in {401, 403, 429, 500, 503, 504} and has_more_keys:
+                        # Instantly fail over to the next configured API key on quota/auth/transient errors.
+                        continue
+                    has_more_models = model_idx < len(models_to_try) - 1
+                    if exc.upstream_status in {404, 429, 500, 503, 504} and has_more_models:
+                        time.sleep(0.25)
+                        break
+                    raise
 
         assert last_exc is not None
         raise last_exc
