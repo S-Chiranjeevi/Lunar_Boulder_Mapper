@@ -195,7 +195,7 @@ export function TacticalDrawer({
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="absolute inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] top-auto max-h-[52dvh] lg:inset-x-auto lg:top-3 lg:right-3 lg:bottom-4 lg:max-h-none z-30 lg:w-[348px] bg-[#111317]/95 backdrop-blur-md border border-white/[0.14] rounded-[6px] shadow-2xl flex flex-col overflow-hidden">
+    <aside className="relative mx-2 my-2 pb-[env(safe-area-inset-bottom)] lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:right-3 lg:bottom-4 z-30 lg:w-[348px] bg-[#111317]/95 backdrop-blur-md border border-white/[0.14] rounded-[6px] shadow-2xl flex flex-col overflow-hidden">
       {/* Panel Header */}
       <div className="px-3.5 py-2.5 border-b border-white/[0.12] flex items-center justify-between gap-2 bg-black/30">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -216,7 +216,7 @@ export function TacticalDrawer({
           className="font-mono text-[10px] text-slate-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer shrink-0"
         >
           <span>HIDE</span>
-          <ChevronRight className="w-5 h-5 lg:w-3 lg:h-3" />
+          <ChevronRight className="w-6 h-6 lg:w-3 lg:h-3" />
         </button>
       </div>
 
@@ -355,7 +355,7 @@ export function TacticalDrawer({
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5 text-[11px] min-w-0 truncate">
-                      <Sparkles className="w-5 h-5 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
+                      <Sparkles className="w-6 h-6 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
                       <span className="truncate">{label}</span>
                     </span>
                     <span className="font-mono text-[9.5px] text-slate-400 shrink-0">{tag}</span>
@@ -424,7 +424,7 @@ export function TacticalDrawer({
                   onClick={onRunCollectiveScan}
                   className="ms-btn-primary text-xs py-2"
                 >
-                  <Play className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
+                  <Play className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
                   <span>RUN SCREEN</span>
                 </button>
               )}
@@ -433,7 +433,7 @@ export function TacticalDrawer({
                 onClick={onOpen2DMap}
                 className="ms-btn-secondary text-xs py-2 font-mono"
               >
-                <Layers className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
+                <Layers className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
                 <span>2D ANALYZE</span>
               </button>
             </div>
@@ -443,7 +443,7 @@ export function TacticalDrawer({
               onClick={onOpenOrbit}
               className="ms-btn-secondary w-full text-xs py-2 font-mono text-slate-300"
             >
-              <Globe className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
+              <Globe className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
               <span>RETURN TO LUNAR ORBIT</span>
             </button>
           </>

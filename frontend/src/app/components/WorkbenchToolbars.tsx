@@ -64,8 +64,8 @@ export function TelemetrySceneBar({
             isMobile ? '' : 'pr-2 border-r border-white/15'
           }`}
         >
-          <span className="w-11 h-11 lg:w-6 lg:h-6 rounded-full border border-[#d83933]/60 bg-[#d83933]/15 flex items-center justify-center shrink-0">
-            <Crosshair className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
+          <span className="w-12 h-12 lg:w-6 lg:h-6 rounded-full border border-[#d83933]/60 bg-[#d83933]/15 flex items-center justify-center shrink-0">
+            <Crosshair className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
           </span>
           <div className="leading-tight min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100 min-w-0">
@@ -95,7 +95,7 @@ export function TelemetrySceneBar({
             title="Previous scene ([)"
             aria-label="Previous scene"
           >
-            <ChevronLeft className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
+            <ChevronLeft className="w-7 h-7 lg:w-3.5 lg:h-3.5" />
           </button>
           <button
             type="button"
@@ -104,7 +104,7 @@ export function TelemetrySceneBar({
             title="Next scene (])"
             aria-label="Next scene"
           >
-            <ChevronRight className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
+            <ChevronRight className="w-7 h-7 lg:w-3.5 lg:h-3.5" />
           </button>
         </div>
       </div>
@@ -199,7 +199,7 @@ export function OverlayActionToolbar({
           onClick={onBackToOrbit}
           className="bg-[#111317]/95 backdrop-blur-md px-2.5 py-1.5 sm:px-3 rounded-[4px] font-mono text-[11px] text-slate-200 border border-white/15 hover:border-[#d83933]/70 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <ArrowLeft className="w-6 h-6 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
+          <ArrowLeft className="w-7 h-7 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
           <span>3D ORBIT</span>
         </button>
       )}
@@ -209,7 +209,7 @@ export function OverlayActionToolbar({
         onClick={onTrySampleScene}
         className="bg-[#111317]/95 backdrop-blur-md px-3 py-2 lg:py-1.5 rounded-[4px] text-xs text-slate-200 border border-white/15 hover:border-[#d83933]/70 inline-flex items-center gap-2 cursor-pointer"
       >
-        <Sparkles className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
+        <Sparkles className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
         <span>Try a sample scene</span>
       </button>
 
@@ -228,7 +228,7 @@ export function OverlayActionToolbar({
                     : 'bg-transparent text-slate-300 border-transparent hover:text-white'
                 }`}
               >
-                <Icon className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
+                <Icon className="w-7 h-7 lg:w-3.5 lg:h-3.5 shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
@@ -245,7 +245,7 @@ export function OverlayActionToolbar({
                 : 'bg-[#111317] text-slate-200 border-white/15 hover:border-white/35'
             }`}
           >
-            <Columns2 className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
+            <Columns2 className="w-7 h-7 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span>Split-Compare</span>
           </button>
 
@@ -259,7 +259,7 @@ export function OverlayActionToolbar({
                 : 'bg-[#111317] text-slate-200 border-white/15 hover:border-white/35'
             }`}
           >
-            <Route className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
+            <Route className="w-7 h-7 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span>Traverse Planner</span>
           </button>
         </div>

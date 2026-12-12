@@ -187,7 +187,7 @@ function MoonScene({ pins, activePinId, onSelectPin }: OrbitalMoonCanvasProps) {
                   onClick={() => onSelectPin(pin.id)}
                   onMouseEnter={() => setHoveredId(pin.id)}
                   onMouseLeave={() => setHoveredId(null)}
-                  className={`px-2 py-0.5 rounded font-mono text-[10px] tracking-wide whitespace-nowrap border transition-all cursor-pointer select-none ${
+                  className={`px-2.5 py-1 lg:px-2 lg:py-0.5 rounded font-mono text-xs lg:text-[10px] tracking-wide whitespace-nowrap border transition-all cursor-pointer select-none ${
                     isSelected
                       ? 'bg-[#0b273b]/95 text-[#e0f4ff] border-[#38bdf8] shadow-[0_0_12px_rgba(56,189,248,0.45)]'
                       : isHovered

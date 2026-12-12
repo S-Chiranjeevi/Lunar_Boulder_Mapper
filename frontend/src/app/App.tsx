@@ -1076,7 +1076,7 @@ export function App() {
   };
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#000000] text-[#f1f5f9] select-none">
+    <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#000000] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar (NASA matte-carbon & vermilion) */}
       <header className="min-h-12 shrink-0 px-2.5 sm:px-3.5 py-1.5 lg:py-0 pt-[calc(0.375rem+env(safe-area-inset-top))] lg:pt-0 border-b border-white/[0.14] bg-[#111317]/95 flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-40">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
@@ -1116,7 +1116,7 @@ export function App() {
             title="Live mobile camera pothole scan & gyroscope tilt guard"
             aria-label="Rover Live"
           >
-            <Compass className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
+            <Compass className="w-7 h-7 lg:w-3.5 lg:h-3.5" />
             <span className="hidden lg:inline">Rover</span>
           </button>
 
@@ -1126,7 +1126,7 @@ export function App() {
             className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 lg:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-300 hover:border-[#d83933]/70 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
-            <Search className="w-6 h-6 lg:w-3 lg:h-3 text-[#d83933]" />
+            <Search className="w-7 h-7 lg:w-3 lg:h-3 text-[#d83933]" />
             <span className="hidden sm:inline">Search</span>
             <kbd className="hidden sm:inline-block font-mono text-[10px] px-1 py-0.5 rounded bg-white/10 text-slate-300">
               Ctrl+K
@@ -1199,7 +1199,7 @@ export function App() {
             aria-label="Export GeoJSON"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-200 hover:border-[#d83933]/70 disabled:opacity-40 cursor-pointer"
           >
-            <Download className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
+            <Download className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
             <span className="hidden lg:inline">Export GeoJSON</span>
           </button>
         </div>
@@ -1240,14 +1240,21 @@ export function App() {
         )}
       </div>
 
-      {/* Main Full-Viewport Orbital / Map Stage */}
-      <main className="relative flex-1 min-h-0 w-full overflow-hidden">
-        {/* Background Canvas Layer */}
-        <div
-          className={`absolute inset-0 z-0 transition-all duration-200 ${
-            viewMode === '2d_map' && railVisible ? 'pb-[52dvh] lg:pb-0 lg:pr-[364px]' : ''
+      {/* Main Full-Viewport Orbital / Map Stage + Scrollable Mobile HUD */}
+      <div className="relative flex flex-col lg:flex-1 lg:min-h-0 w-full">
+        <main
+          className={`relative w-full overflow-hidden lg:h-full lg:flex-1 lg:min-h-0 ${
+            viewMode === 'rover_monitor'
+              ? 'min-h-[70dvh] h-auto'
+              : 'h-[64dvh] min-h-[380px]'
           }`}
         >
+          {/* Background Canvas Layer */}
+          <div
+            className={`absolute inset-0 z-0 transition-all duration-200 ${
+              viewMode === '2d_map' && railVisible ? 'lg:pr-[364px]' : ''
+            }`}
+          >
           {viewMode === '3d_orbit' && (
             <OrbitalMoonCanvas
               pins={orbitalPins}
@@ -1463,13 +1470,14 @@ export function App() {
           <button
             type="button"
             onClick={() => setRailVisible(true)}
-            className="absolute top-3 right-3 z-20 bg-[#111317]/95 border border-[#d83933]/60 rounded-[4px] px-3 py-1.5 font-mono text-xs text-white cursor-pointer"
+            className="absolute top-3 right-3 z-20 bg-[#111317]/95 border border-[#d83933]/60 rounded-[4px] px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
           >
             &lt; HUD
           </button>
         )}
+      </main>
 
-        {/* Floating Right Tactical Drawer */}
+        {/* Floating Right Tactical Drawer (in-flow below stage on mobile, floating right rail on lg+) */}
         {railVisible && viewMode !== 'rover_monitor' && (
           <TacticalDrawer
             hudTab={hudTab}
@@ -1581,7 +1589,7 @@ export function App() {
             onHoverDetection={setHoveredDetectionId}
           />
         )}
-      </main>
+      </div>
 
       {/* Landing Safety Verdict Notification Popup (12s or until dismissed) */}
       {landingVerdict && !verdictDismissed && (
