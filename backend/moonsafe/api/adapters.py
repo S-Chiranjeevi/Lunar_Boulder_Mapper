@@ -222,6 +222,7 @@ class LandingAdvisorPort(Protocol):
         ml_weight: float = 0.55,
         gemini_api_key: str | None = None,
         gemini_model: str | None = None,
+        timeout_s: float | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -242,6 +243,7 @@ class DefaultLandingAdvisorAdapter:
         ml_weight: float = 0.55,
         gemini_api_key: str | None = None,
         gemini_model: str | None = None,
+        timeout_s: float | None = None,
     ) -> dict[str, Any]:
         from moonsafe.landing import (
             GeminiAdvisorError as LandingAdvisorError,
@@ -250,6 +252,9 @@ class DefaultLandingAdvisorAdapter:
         )
 
         try:
+            kwargs: dict[str, Any] = {}
+            if timeout_s is not None:
+                kwargs["timeout_s"] = timeout_s
             return analyze_joint_landing_zones(
                 image_path=str(image_path),
                 image_metadata=image_metadata,
@@ -262,6 +267,7 @@ class DefaultLandingAdvisorAdapter:
                 ml_weight=ml_weight,
                 gemini_api_key=gemini_api_key,
                 gemini_model=gemini_model,
+                **kwargs,
             )
         except LandingNotConfiguredError as exc:
             raise GeminiNotConfiguredError(str(exc)) from exc

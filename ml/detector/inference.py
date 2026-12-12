@@ -91,6 +91,8 @@ def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
 
 _MODEL_CACHE: dict[Path, Any] = {}
 _MODEL_CACHE_LOCK = threading.Lock()
+_MAX_INFERENCE_EDGE_PX = 1024
+_PRE_MERGE_MAX_DETECTIONS = 400
 
 
 class _UltralyticsTilePredictor:
@@ -166,15 +168,15 @@ class _UltralyticsTilePredictor:
         *,
         chunk_size: int | None = None,
     ) -> list[list[dict[str, Any]]]:
-        """Run tile prediction with cached weights (chunk_size=1 on Render to cap RAM, 8 otherwise)."""
+        """Run batched tile prediction in a single forward pass with cached weights."""
         if not tiles_rgb:
             return []
-        effective_chunk = chunk_size if chunk_size is not None else (1 if os.environ.get("RENDER") else 8)
         model = self._load()
+        step = len(tiles_rgb) if chunk_size is None or chunk_size <= 0 else chunk_size
         all_preds: list[list[dict[str, Any]]] = []
         with _inference_context():
-            for start in range(0, len(tiles_rgb), effective_chunk):
-                batch = [np.ascontiguousarray(t) for t in tiles_rgb[start : start + effective_chunk]]
+            for start in range(0, len(tiles_rgb), step):
+                batch = [np.ascontiguousarray(t) for t in tiles_rgb[start : start + step]]
                 results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
                 for result in results:
                     all_preds.append(self._extract_result_preds(result))
@@ -296,31 +298,28 @@ class BoulderDetector:
         predictor = self._require_ready()
 
         with Image.open(path) as img:
-            orig_w, orig_h = img.size
-            scale_x = 1.0
-            scale_y = 1.0
-            max_dim = max(orig_w, orig_h)
-            if (
-                self.config.max_inference_dim is not None
-                and max_dim > self.config.max_inference_dim
-            ):
-                ratio = self.config.max_inference_dim / float(max_dim)
-                target_w = max(1, int(round(orig_w * ratio)))
-                target_h = max(1, int(round(orig_h * ratio)))
-                if img.mode in {"I;16", "I;16B", "I;16L", "I", "F"}:
-                    rgb = _to_uint8_rgb(img)
-                    resized_pil = Image.fromarray(rgb).resize(
-                        (target_w, target_h), Image.Resampling.BILINEAR
-                    )
-                    rgb = np.asarray(resized_pil, dtype=np.uint8)
-                else:
-                    resized = img.resize((target_w, target_h), Image.Resampling.BILINEAR)
-                    rgb = _to_uint8_rgb(resized)
-                scale_x = orig_w / float(target_w)
-                scale_y = orig_h / float(target_h)
-            else:
-                rgb = _to_uint8_rgb(img)
-        height_px, width_px = rgb.shape[:2]
+            rgb = _to_uint8_rgb(img)
+        orig_height_px, orig_width_px = rgb.shape[:2]
+        effective_max_dim = (
+            self.config.max_inference_dim
+            if self.config.max_inference_dim is not None
+            else _MAX_INFERENCE_EDGE_PX
+        )
+        max_dim = max(orig_width_px, orig_height_px)
+        if max_dim > effective_max_dim:
+            scale = effective_max_dim / float(max_dim)
+            inf_width_px = max(1, int(round(orig_width_px * scale)))
+            inf_height_px = max(1, int(round(orig_height_px * scale)))
+            rgb = np.asarray(
+                Image.fromarray(rgb).resize((inf_width_px, inf_height_px), Image.Resampling.BILINEAR),
+                dtype=np.uint8,
+            )
+            inv_scale_x = float(orig_width_px) / float(inf_width_px)
+            inv_scale_y = float(orig_height_px) / float(inf_height_px)
+        else:
+            inf_width_px, inf_height_px = orig_width_px, orig_height_px
+            inv_scale_x = 1.0
+            inv_scale_y = 1.0
 
         use_sahi = (
             self._tile_predictor is None
@@ -332,10 +331,19 @@ class BoulderDetector:
 
         if use_sahi:
             raw_detections = _run_sahi_inference(rgb, self.config)
+            if inv_scale_x != 1.0 or inv_scale_y != 1.0:
+                for det in raw_detections:
+                    x1, y1, x2, y2 = det["bbox_px"]
+                    det["bbox_px"] = [
+                        x1 * inv_scale_x,
+                        y1 * inv_scale_y,
+                        x2 * inv_scale_x,
+                        y2 * inv_scale_y,
+                    ]
         else:
             windows = generate_tile_windows(
-                width_px,
-                height_px,
+                inf_width_px,
+                inf_height_px,
                 self.config.tile_dimensions,
                 self.config.tile_overlap_ratio,
             )
@@ -352,10 +360,10 @@ class BoulderDetector:
                     if conf < self.config.confidence_threshold:
                         continue
                     bx1, by1, bx2, by2 = (float(v) for v in pred["bbox_px"])
-                    gx1 = max(0.0, min(float(width_px), bx1 + win.x0))
-                    gy1 = max(0.0, min(float(height_px), by1 + win.y0))
-                    gx2 = max(0.0, min(float(width_px), bx2 + win.x0))
-                    gy2 = max(0.0, min(float(height_px), by2 + win.y0))
+                    gx1 = max(0.0, min(float(orig_width_px), (bx1 + win.x0) * inv_scale_x))
+                    gy1 = max(0.0, min(float(orig_height_px), (by1 + win.y0) * inv_scale_y))
+                    gx2 = max(0.0, min(float(orig_width_px), (bx2 + win.x0) * inv_scale_x))
+                    gy2 = max(0.0, min(float(orig_height_px), (by2 + win.y0) * inv_scale_y))
                     if gx2 <= gx1 or gy2 <= gy1:
                         continue
                     tile_detections.append(
@@ -364,6 +372,10 @@ class BoulderDetector:
                             "confidence": conf,
                         }
                     )
+
+            if len(tile_detections) > _PRE_MERGE_MAX_DETECTIONS:
+                tile_detections.sort(key=lambda d: float(d["confidence"]), reverse=True)
+                tile_detections = tile_detections[:_PRE_MERGE_MAX_DETECTIONS]
 
             raw_detections = merge_tile_detections(
                 tile_detections,
@@ -376,16 +388,6 @@ class BoulderDetector:
         filtered = [
             det for det in raw_detections if float(det["confidence"]) >= self.config.confidence_threshold
         ][: self.config.max_detections]
-
-        if scale_x != 1.0 or scale_y != 1.0:
-            for det in filtered:
-                bx1, by1, bx2, by2 = (float(v) for v in det["bbox_px"])
-                det["bbox_px"] = [
-                    max(0.0, min(float(orig_w), bx1 * scale_x)),
-                    max(0.0, min(float(orig_h), by1 * scale_y)),
-                    max(0.0, min(float(orig_w), bx2 * scale_x)),
-                    max(0.0, min(float(orig_h), by2 * scale_y)),
-                ]
 
         return [
             {
@@ -428,6 +430,11 @@ def detect_boulders(
     opts = dict(options or {})
     if weights_path is not None:
         opts.setdefault("weights_path", weights_path)
+    opts.setdefault("tile_size", 640)
+    opts.setdefault("tile_overlap_ratio", 0.1)
+    opts.setdefault("image_size", 640)
+    opts.setdefault("merge_strategy", "nms")
+    opts.setdefault("slicing_backend", "builtin")
     config = DetectorConfig(**opts)
     detector = BoulderDetector(config)
     return detector.detect(image_path, image_metadata=image_metadata)

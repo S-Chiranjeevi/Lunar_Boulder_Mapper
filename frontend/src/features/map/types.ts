@@ -66,6 +66,7 @@ export interface MapLayerState {
   riskOpacity: number;
   showGraticule: boolean;
   showLandingZones: boolean;
+  showSafeZones: boolean;
   visibleRiskClasses: Record<RiskClass, boolean>;
 }
 

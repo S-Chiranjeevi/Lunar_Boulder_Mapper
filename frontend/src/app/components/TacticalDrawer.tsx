@@ -79,6 +79,7 @@ interface TacticalDrawerProps {
   safeTerrainPct: number | null;
   classCounts: Record<RiskClass, number> | null;
   recommendedZones: RecommendedLandingZone[];
+  selectedLandingZoneId?: string | null;
   onLocateLandingZone: (zone: RecommendedLandingZone) => void;
 
   pendingFile: File | null;
@@ -155,6 +156,7 @@ export function TacticalDrawer({
   safeTerrainPct,
   classCounts,
   recommendedZones,
+  selectedLandingZoneId = null,
   onLocateLandingZone,
   pendingFile,
   pendingManifest,
@@ -301,33 +303,45 @@ export function TacticalDrawer({
             </p>
 
             {/* Autonomous Safe-Landing Zone Recommender Quick-Jump Cards */}
-            {recommendedZones.length > 0 && (
+            {safeTerrainPct !== null && safeTerrainPct < 50 && recommendedZones.length > 0 && (
               <div className="flex flex-col gap-1.5 pt-1">
-                <span className="font-mono text-[10px] text-emerald-300 uppercase tracking-[0.12em]">
-                  Safer 3×3 Landing Zones
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-[#10b981] uppercase tracking-[0.12em]">
+                    Divert Safe Zones (3×3)
+                  </span>
+                  <span className="font-mono text-[9.5px] text-slate-400">
+                    Click to locate
+                  </span>
+                </div>
                 <div className="flex flex-col gap-1.5">
-                  {recommendedZones.map((zone) => (
-                    <button
-                      key={zone.id}
-                      type="button"
-                      onClick={() => onLocateLandingZone(zone)}
-                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] bg-black/50 border border-white/15 hover:border-emerald-400/70 text-left text-[11px] transition cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span className="font-mono font-bold text-white">{zone.id}</span>
-                        <span className="text-emerald-300 font-mono">
-                          {zone.clearPct.toFixed(0)}% clear
+                  {recommendedZones.map((zone) => {
+                    const isSelected = selectedLandingZoneId === zone.id;
+                    return (
+                      <button
+                        key={zone.id}
+                        type="button"
+                        onClick={() => onLocateLandingZone(zone)}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] border text-left text-[11px] transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#10b981]/15 border-[#10b981] text-white'
+                            : 'bg-black/50 border-white/15 hover:border-[#10b981]/75 text-slate-200'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <MapPin className="w-3.5 h-3.5 text-[#10b981] shrink-0" />
+                          <span className="font-mono font-bold text-white">{zone.rank}</span>
+                          <span className="text-[#10b981] font-mono font-semibold">
+                            {zone.safePct.toFixed(0)}% clear
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                        {zone.nearestBoulderDistM !== null
-                          ? `${zone.nearestBoulderDistM.toFixed(1)}m rock`
-                          : 'No rocks'}
-                      </span>
-                    </button>
-                  ))}
+                        <span className="font-mono text-[10px] text-slate-300 shrink-0">
+                          {zone.nearestBoulderM !== null
+                            ? `${zone.nearestBoulderM.toFixed(1)} m clearance`
+                            : 'No boulders'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -709,6 +723,8 @@ export function TacticalDrawer({
                 detectionCount={detections.length}
                 cellCount={activeGrid?.cells.length ?? 0}
                 landingCandidateCount={activeAdvice?.candidates.length ?? 0}
+                safeZoneCount={recommendedZones.length}
+                autoSafeZonesActive={safeTerrainPct !== null && safeTerrainPct < 50}
                 classCounts={classCounts}
                 traverseActive={traverseMode}
                 onToggleTraverse={onToggleTraverse}

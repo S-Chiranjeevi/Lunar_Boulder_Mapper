@@ -248,6 +248,60 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
         self.assertEqual(len(dets), 1)
         self.assertEqual(dets[0]["bbox_px"], [20.0, 40.0, 60.0, 80.0])
 
+    def test_predict_batch_runs_single_forward_pass_and_caps_1024_with_back_scaling(self) -> None:
+        from ml.detector.inference import _UltralyticsTilePredictor
+
+        calls: list[int] = []
+
+        class _FakeBoxes:
+            xyxy = []
+
+            def __len__(self) -> int:
+                return 0
+
+        class _FakeResult:
+            boxes = _FakeBoxes()
+
+        class _FakeYOLO:
+            def predict(self, source, **kwargs):  # type: ignore[no-untyped-def]
+                calls.append(len(source))
+                return [_FakeResult() for _ in source]
+
+        predictor = _UltralyticsTilePredictor(Path("dummy_batch.pt"))
+        predictor._model = _FakeYOLO()
+
+        import numpy as np
+
+        cfg = DetectorConfig(weights_path=None, model_version="v2", image_size=640, tile_size=640, tile_overlap_ratio=0.1)
+        tiles = [np.zeros((640, 640, 3), dtype=np.uint8) for _ in range(4)]
+        out = predictor.predict_batch(tiles, cfg)
+        self.assertEqual(len(out), 4)
+        self.assertEqual(calls, [4])
+
+        # Verify >1024px raster is internally capped at 1024px and boxes scale back to 2048px.
+        seen_shapes: list[tuple[int, int, int]] = []
+
+        def fake_tile_predictor(tile_rgb, _cfg):
+            seen_shapes.append(tile_rgb.shape)
+            return [{"bbox_px": [10.0, 20.0, 30.0, 40.0], "confidence": 0.9}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            large_path = Path(tmp) / "large.png"
+            Image.new("L", (2048, 1024), color=128).save(large_path)
+            detector = BoulderDetector(
+                DetectorConfig(
+                    model_version="v2",
+                    image_size=640,
+                    tile_size=1024,
+                    tile_overlap_ratio=0.1,
+                    merge_strategy="nms",
+                ),
+                tile_predictor=fake_tile_predictor,
+            )
+            dets = detector.detect(large_path, image_id="large_01")
+        self.assertEqual(seen_shapes, [(512, 1024, 3)])
+        self.assertEqual(dets[0]["bbox_px"], [20.0, 40.0, 60.0, 80.0])
+
 
 if __name__ == "__main__":
     unittest.main()

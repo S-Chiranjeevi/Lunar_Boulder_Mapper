@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import threading
 import uuid
 from collections import OrderedDict
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from pathlib import Path
 from typing import Any, Mapping
+
+GEMINI_JOB_TIMEOUT_S = 4.0
+DEFAULT_FAST_GEMINI_MODEL = "gemini-2.5-flash-lite"
 
 from moonsafe.geo import GeoConfig
 
@@ -271,6 +275,9 @@ class JobRunner:
         threshold_config: Mapping[str, Any] | None,
         options: Mapping[str, Any],
         gemini_api_key: str | None,
+        *,
+        timeout_s: float | None = None,
+        default_model: str | None = None,
     ) -> dict[str, Any]:
         meta = image.metadata
         gx = meta.get("gsd_x_m_per_px")
@@ -288,18 +295,28 @@ class JobRunner:
             pad_diameter = round(max(48.0, min(96.0, min_dim * 0.12)), 1)
             unit = "px"
 
+        advise_kwargs: dict[str, Any] = {
+            "threshold_config": threshold_config,
+            "pad_diameter": pad_diameter,
+            "unit": unit,
+            "num_candidates": int(options.get("num_candidates", 4)),
+            "ml_weight": float(options.get("ml_weight", 0.55)),
+            "gemini_api_key": gemini_api_key,
+            "gemini_model": options.get("gemini_model") or default_model,
+        }
+        if timeout_s is not None:
+            sig = inspect.signature(self.landing_advisor.advise_landing)
+            if "timeout_s" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                advise_kwargs["timeout_s"] = timeout_s
+
         advice = self.landing_advisor.advise_landing(
             image.image_path,
             meta,
             detections,
             risk_grid,
-            threshold_config=threshold_config,
-            pad_diameter=pad_diameter,
-            unit=unit,
-            num_candidates=int(options.get("num_candidates", 4)),
-            ml_weight=float(options.get("ml_weight", 0.55)),
-            gemini_api_key=gemini_api_key,
-            gemini_model=options.get("gemini_model"),
+            **advise_kwargs,
         )
         return {
             **advice,
@@ -344,49 +361,76 @@ class JobRunner:
                 )
 
             self.store.update_job(job_id, stage="risk_grid")
-            raw_grid = self.risk_calculator.compute_risk_grid(
-                metadata,
-                detections,
-                threshold_config=job["threshold_config"],
-            )
-            risk_grid = _validate_risk_grid_shape(raw_grid, image.image_id, job["threshold_config"])
-            if self._is_cancelled(job_id):
-                return
+            include_advice = bool(job.get("include_landing_advice", True))
+
+            def _compute_grid() -> dict[str, Any]:
+                raw_grid = self.risk_calculator.compute_risk_grid(
+                    metadata,
+                    detections,
+                    threshold_config=job["threshold_config"],
+                )
+                return _validate_risk_grid_shape(raw_grid, image.image_id, job["threshold_config"])
 
             landing_advice: dict[str, Any] | None = None
             landing_advice_error: dict[str, Any] | None = None
-            if job.get("include_landing_advice", True):
-                self.store.update_job(
-                    job_id,
-                    stage="landing_consensus",
-                    detections=detections,
-                    risk_grid=risk_grid,
-                    georeferencing_summary=georef_summary,
-                )
+
+            if include_advice:
+                pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="moonsafe-post")
                 try:
-                    landing_advice = self._run_landing_consensus(
+                    risk_future = pool.submit(_compute_grid)
+                    advice_future = pool.submit(
+                        self._run_landing_consensus,
                         job_id,
                         image,
                         detections,
-                        risk_grid,
+                        None,
                         job["threshold_config"],
                         job.get("landing_options") or {},
                         gemini_api_key,
+                        timeout_s=GEMINI_JOB_TIMEOUT_S,
+                        default_model=DEFAULT_FAST_GEMINI_MODEL,
                     )
-                except MoonSafeAPIError as advice_exc:
-                    landing_advice_error = {
-                        "code": advice_exc.code,
-                        "message": advice_exc.message,
-                        "details": advice_exc.details,
-                    }
-                except Exception as advice_exc:
-                    landing_advice_error = {
-                        "code": "gemini_advisor_failed",
-                        "message": str(advice_exc),
-                        "details": {"exception_type": type(advice_exc).__name__},
-                    }
-                if self._is_cancelled(job_id):
-                    return
+                    risk_grid = risk_future.result()
+                    if self._is_cancelled(job_id):
+                        return
+                    self.store.update_job(
+                        job_id,
+                        stage="landing_consensus",
+                        detections=detections,
+                        risk_grid=risk_grid,
+                        georeferencing_summary=georef_summary,
+                    )
+                    try:
+                        landing_advice = advice_future.result(timeout=GEMINI_JOB_TIMEOUT_S)
+                    except FuturesTimeoutError:
+                        advice_future.cancel()
+                        landing_advice_error = {
+                            "code": "gemini_timeout",
+                            "message": (
+                                f"Gemini landing advisory timed out after {GEMINI_JOB_TIMEOUT_S:.1f}s; "
+                                "ML detections and RiskGrid completed."
+                            ),
+                            "details": {"timeout_s": GEMINI_JOB_TIMEOUT_S},
+                        }
+                    except MoonSafeAPIError as advice_exc:
+                        landing_advice_error = {
+                            "code": advice_exc.code,
+                            "message": advice_exc.message,
+                            "details": advice_exc.details,
+                        }
+                    except Exception as advice_exc:
+                        landing_advice_error = {
+                            "code": "gemini_advisor_failed",
+                            "message": str(advice_exc),
+                            "details": {"exception_type": type(advice_exc).__name__},
+                        }
+                finally:
+                    pool.shutdown(wait=False, cancel_futures=True)
+            else:
+                risk_grid = _compute_grid()
+
+            if self._is_cancelled(job_id):
+                return
 
             self.store.update_job(
                 job_id,

@@ -17,6 +17,7 @@ import {
 import {
   ApiError,
   cancelJob,
+  downscaleRasterFile,
   getApiBaseUrl,
   getImagePreviewUrl,
   getJobResults,
@@ -210,50 +211,6 @@ function isMobileBrowser(): boolean {
   return mobileUa || coarse;
 }
 
-async function prepareFastUploadRaster(
-  file: File,
-  gsd: number | null,
-  preserveOriginal: boolean,
-): Promise<{ file: File; adjustedGsd: number | null }> {
-  if (preserveOriginal || /\.tiff?$/i.test(file.name)) {
-    return { file, adjustedGsd: gsd };
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Image decode skipped'));
-      el.src = url;
-    });
-    const maxDim = Math.max(img.naturalWidth, img.naturalHeight);
-    if (maxDim <= 1280 || maxDim === 0) {
-      return { file, adjustedGsd: gsd };
-    }
-    const scale = 1280 / maxDim;
-    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
-    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return { file, adjustedGsd: gsd };
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
-    );
-    if (!blob) return { file, adjustedGsd: gsd };
-    const stem = file.name.replace(/\.[^.]+$/, '') || 'nac_scene';
-    const resizedFile = new File([blob], `${stem}.jpg`, { type: 'image/jpeg' });
-    const adjustedGsd = gsd !== null ? Number((gsd / scale).toFixed(4)) : null;
-    return { file: resizedFile, adjustedGsd };
-  } catch {
-    return { file, adjustedGsd: gsd };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 function requestGyroFromUserGesture(): void {
   if (typeof window === 'undefined' || !isMobileBrowser()) return;
   const OrientationCtor = window.DeviceOrientationEvent as unknown as {
@@ -330,6 +287,7 @@ export function App() {
     id: string;
     nonce: number;
   } | null>(null);
+  const [selectedLandingZoneId, setSelectedLandingZoneId] = useState<string | null>(null);
 
   const [layers, setLayers] = useState<MapLayerState>({
     showImage: true,
@@ -340,6 +298,7 @@ export function App() {
     riskOpacity: 0.35,
     showGraticule: false,
     showLandingZones: true,
+    showSafeZones: false,
     visibleRiskClasses: {
       safe: true,
       caution: true,
@@ -385,6 +344,8 @@ export function App() {
       setOverrideGrid(null);
       setLandingAdviceOverride(null);
       setSelectedFeature(null);
+      setSelectedLandingZoneId(null);
+      setFocusedLandingZone(null);
       if (latest?.status === 'completed') {
         void fetchResults(latest.job_id);
       }
@@ -440,7 +401,7 @@ export function App() {
         setActiveJob(status);
         setJobs((prev) => [status, ...prev.filter((j) => j.job_id !== status.job_id)]);
         if (status.status === 'completed') {
-          void fetchResults(jobId, true);
+          await fetchResults(jobId, true);
           return false;
         }
         if (status.status === 'failed') {
@@ -479,7 +440,7 @@ export function App() {
         if (cancelled) return;
         const more = await pollJobOnce(activeJob.job_id);
         if (!cancelled && more) schedule();
-      }, 200);
+      }, 400);
     };
     schedule();
     return () => {
@@ -549,8 +510,10 @@ export function App() {
     };
   }, [activeGrid, safeTerrainPct, filteredDetections.length, selectedProfile]);
 
+  const isLowSafeTerrain = safeTerrainPct !== null && safeTerrainPct < 50;
+
   const recommendedZones = useMemo(() => {
-    if (!activeGrid || !selectedImage || safeTerrainPct === null || safeTerrainPct >= 50) {
+    if (!activeGrid || !selectedImage) {
       return [];
     }
     const resultFrame = activeGrid.coordinate_frame ?? selectedImage.coordinate_frame;
@@ -562,7 +525,15 @@ export function App() {
       affine,
       filteredDetections,
     );
-  }, [activeGrid, selectedImage, safeTerrainPct, filteredDetections]);
+  }, [activeGrid, selectedImage, filteredDetections]);
+
+  useEffect(() => {
+    setLayers((prev) =>
+      prev.showSafeZones === isLowSafeTerrain
+        ? prev
+        : { ...prev, showSafeZones: isLowSafeTerrain },
+    );
+  }, [isLowSafeTerrain, activeGrid]);
 
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
@@ -575,6 +546,8 @@ export function App() {
   const handleLocateLandingZone = useCallback((zone: RecommendedLandingZone) => {
     setShowCover(false);
     setViewMode('2d_map');
+    setLayers((prev) => ({ ...prev, showSafeZones: true }));
+    setSelectedLandingZoneId(zone.id);
     setFocusedLandingZone({ id: zone.id, nonce: Date.now() });
   }, []);
 
@@ -693,7 +666,9 @@ export function App() {
         include_landing_advice: false,
         detection_options: {
           confidence_threshold: 0.25,
-          merge_strategy: 'wbf',
+          tile_size: 640,
+          tile_overlap_ratio: 0.1,
+          merge_strategy: 'nms',
           slicing_backend: 'builtin',
         },
       });
@@ -778,45 +753,71 @@ export function App() {
     setIsUploading(true);
     setUploadError(null);
     try {
+      const prepared = await downscaleRasterFile(pendingFile, 1024, 0.88);
       const parsedGsd = Number(gsdInput);
-      const rawGsd =
+      const baseGsd =
         Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : storedManifest.gsd_x_m_per_px;
-      const preserveOriginal = Boolean(pendingManifest || storedManifest.image_to_lunar);
-      const { file: uploadReadyFile, adjustedGsd: effectiveGsd } = await prepareFastUploadRaster(
-        pendingFile,
-        rawGsd,
-        preserveOriginal,
-      );
-      const sourceStem = uploadReadyFile.name.replace(/\.[^.]+$/, '') || 'nac_scene';
+      const effectiveGsdX = baseGsd ? baseGsd * prepared.scaleX : null;
+      const effectiveGsdY = baseGsd ? baseGsd * prepared.scaleY : null;
+      const sourceStem = pendingFile.name.replace(/\.[^.]+$/, '') || 'nac_scene';
 
-      // Auto-attach a sidecar manifest from stored settings when none was manually picked.
+      // Auto-attach a sidecar manifest from stored settings when none was manually picked,
+      // and proportionally scale GSD / affine matrix if the raster was downscaled.
       let manifestToSend = pendingManifest;
-      if (!manifestToSend) {
+      if (manifestToSend && prepared.wasResized) {
+        try {
+          const parsedManifest = JSON.parse(await manifestToSend.text()) as Record<string, unknown>;
+          if (typeof parsedManifest.gsd_x_m_per_px === 'number' && parsedManifest.gsd_x_m_per_px > 0) {
+            parsedManifest.gsd_x_m_per_px = parsedManifest.gsd_x_m_per_px * prepared.scaleX;
+          }
+          if (typeof parsedManifest.gsd_y_m_per_px === 'number' && parsedManifest.gsd_y_m_per_px > 0) {
+            parsedManifest.gsd_y_m_per_px = parsedManifest.gsd_y_m_per_px * prepared.scaleY;
+          }
+          const lunar = parsedManifest.image_to_lunar as Record<string, unknown> | undefined;
+          if (lunar && Array.isArray(lunar.matrix) && lunar.matrix.length >= 2) {
+            const m0 = lunar.matrix[0] as number[];
+            const m1 = lunar.matrix[1] as number[];
+            if (Array.isArray(m0) && m0.length >= 2 && Array.isArray(m1) && m1.length >= 2) {
+              lunar.matrix[0] = [m0[0] * prepared.scaleX, m0[1] * prepared.scaleY, m0[2]];
+              lunar.matrix[1] = [m1[0] * prepared.scaleX, m1[1] * prepared.scaleY, m1[2]];
+            }
+          }
+          manifestToSend = new File(
+            [JSON.stringify(parsedManifest, null, 2)],
+            manifestToSend.name,
+            { type: 'application/json' },
+          );
+        } catch {
+          // Keep original manifest if JSON parsing fails cleanly.
+        }
+      } else if (!manifestToSend) {
         const autoManifest = {
           source_image_id: sourceStem,
-          gsd_x_m_per_px: effectiveGsd,
-          gsd_y_m_per_px: effectiveGsd,
+          gsd_x_m_per_px: effectiveGsdX,
+          gsd_y_m_per_px: effectiveGsdY,
           coverage: coverageInput,
           coordinate_frame: storedManifest.coordinate_frame,
           image_to_lunar: storedManifest.image_to_lunar,
         };
         manifestToSend = new File(
           [JSON.stringify(autoManifest, null, 2)],
-          `${uploadReadyFile.name}.json`,
+          `${prepared.file.name}.json`,
           { type: 'application/json' },
         );
       }
 
       const resp = await uploadImage({
-        file: uploadReadyFile,
+        file: prepared.file,
         manifest: manifestToSend,
-        gsdXMPerPx: effectiveGsd ? String(effectiveGsd) : undefined,
-        gsdYMPerPx: effectiveGsd ? String(effectiveGsd) : undefined,
+        sourceImageId: sourceStem,
+        gsdXMPerPx: effectiveGsdX ? String(effectiveGsdX) : undefined,
+        gsdYMPerPx: effectiveGsdY ? String(effectiveGsdY) : undefined,
         coverage: coverageInput,
         overwrite: true,
+        skipDownscale: true,
       });
-      if (!/\.tiff?$/i.test(uploadReadyFile.name)) {
-        const blobUrl = URL.createObjectURL(uploadReadyFile);
+      if (!/\.tiff?$/i.test(prepared.file.name)) {
+        const blobUrl = URL.createObjectURL(prepared.file);
         setLocalPreviewUrls((prev) => ({ ...prev, [resp.image_id]: blobUrl }));
       }
       setImages((prev) => [
@@ -1318,7 +1319,8 @@ export function App() {
                 splitCompare={splitCompare}
                 traverseMode={traverseMode}
                 onChangeTraverseMode={setTraverseMode}
-                landingZones={recommendedZones}
+                landingZones={layers.showSafeZones ? recommendedZones : []}
+                selectedLandingZoneId={selectedLandingZoneId}
                 focusedLandingZone={focusedLandingZone}
                 onSelect={(f) => {
                   setSelectedFeature(f);
@@ -1331,6 +1333,7 @@ export function App() {
                 onPlaceProbe={() => {}}
                 onAddTraverseWaypoint={() => {}}
                 onSelectLandingCandidate={handleSelectCandidate}
+                onSelectLandingZone={(zone) => setSelectedLandingZoneId(zone?.id ?? null)}
               />
             </div>
           )}
@@ -1516,6 +1519,7 @@ export function App() {
             safeTerrainPct={safeTerrainPct}
             classCounts={classCounts}
             recommendedZones={recommendedZones}
+            selectedLandingZoneId={selectedLandingZoneId}
             onLocateLandingZone={handleLocateLandingZone}
             pendingFile={pendingFile}
             pendingManifest={pendingManifest}
@@ -1624,15 +1628,25 @@ export function App() {
             <div className="font-mono text-[11px] opacity-85 truncate">
               {landingVerdict.subtitle}
             </div>
+            {isLowSafeTerrain && recommendedZones.length > 0 && (
+              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 truncate">
+                Nearest Safe Pad: {recommendedZones[0].rank} (
+                {recommendedZones[0].safePct.toFixed(0)}% Clear •{' '}
+                {recommendedZones[0].nearestBoulderM !== null
+                  ? `${recommendedZones[0].nearestBoulderM.toFixed(1)} m Boulder Clearance`
+                  : 'No Boulders Detected'}
+                )
+              </div>
+            )}
           </div>
-          {recommendedZones.length > 0 && (
+          {isLowSafeTerrain && recommendedZones.length > 0 && (
             <button
               type="button"
               onClick={() => handleLocateLandingZone(recommendedZones[0])}
               className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#d83933] hover:bg-[#b92b27] text-white px-2.5 py-1.5 font-mono text-[11px] font-semibold transition cursor-pointer shrink-0"
             >
               <MapPin className="w-3.5 h-3.5" />
-              <span>Locate LZ-1</span>
+              <span>Locate {recommendedZones[0].rank}</span>
             </button>
           )}
           <button
