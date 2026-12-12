@@ -101,7 +101,7 @@ export function ImageLibraryPanel({
   const [query, setQuery] = useState('');
   const [showDetectorOpts, setShowDetectorOpts] = useState(false);
   const [confThreshold, setConfThreshold] = useState(0.25);
-  const [tileSize, setTileSize] = useState(512);
+  const [tileSize, setTileSize] = useState(640);
   const [mergeStrategy, setMergeStrategy] = useState<MergeStrategy>('wbf');
   const [sizeMethod, setSizeMethod] = useState<SizeMethod>('max_bbox_extent');
 
@@ -482,7 +482,7 @@ export function ImageLibraryPanel({
                   detectionOptions: {
                     confidence_threshold: confThreshold,
                     tile_size: tileSize,
-                    tile_overlap_ratio: 0.2,
+                    tile_overlap_ratio: 0.15,
                     merge_strategy: mergeStrategy,
                     slicing_backend: 'builtin',
                   },

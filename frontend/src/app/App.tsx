@@ -363,7 +363,7 @@ export function App() {
         if (cancelled) return;
         const more = await pollJobOnce(activeJob.job_id);
         if (!cancelled && more) schedule();
-      }, 900);
+      }, 400);
     };
     schedule();
     return () => {
@@ -505,8 +505,6 @@ export function App() {
         include_landing_advice: true,
         detection_options: {
           confidence_threshold: 0.25,
-          tile_size: 512,
-          tile_overlap_ratio: 0.2,
           merge_strategy: 'wbf',
           slicing_backend: 'builtin',
         },
