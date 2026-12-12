@@ -829,7 +829,7 @@ export function App() {
         include_landing_advice: false,
         detection_options: {
           confidence_threshold: 0.30,
-          tile_size: 512,
+          tile_size: 640,
           tile_overlap_ratio: 0.22,
           merge_strategy: 'nms',
           slicing_backend: 'builtin',

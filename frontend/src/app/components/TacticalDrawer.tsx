@@ -520,11 +520,22 @@ export function TacticalDrawer({
               </div>
             )}
 
-            {jobIsRunning && scanElapsedSec >= 15 && (
+            {jobIsRunning && scanElapsedSec >= 10 && (
               <div className="px-2.5 py-2 rounded-[4px] border border-[#d83933]/40 bg-[#d83933]/10 text-[11px] text-slate-200 leading-snug">
                 {activeJob?.status === 'queued'
                   ? `Waiting in queue (${scanElapsedSec}s — Render may be waking from sleep or finishing an earlier CPU scan).`
-                  : `Running ${activeJob?.stage ?? 'scan'} (${scanElapsedSec}s) on backend CPU…`}
+                  : `Past the 10-second target: ${activeJob?.stage ?? 'scan'} is still running (${scanElapsedSec}s) on backend CPU.`}
+              </div>
+            )}
+
+            {activeJob?.status === 'completed' && activeJob.created_at && activeJob.completed_at && (
+              <div className="px-2.5 py-2 rounded-[4px] border border-emerald-500/35 bg-emerald-950/20 text-[11px] text-emerald-200 leading-snug">
+                {(() => {
+                  const elapsed = (Date.parse(activeJob.completed_at) - Date.parse(activeJob.created_at)) / 1000;
+                  return Number.isFinite(elapsed) && elapsed >= 0
+                    ? `Screening completed in ${elapsed.toFixed(1)}s ${elapsed < 10 ? '· under target' : '· over 10-second target'}`
+                    : 'Screening completed';
+                })()}
               </div>
             )}
 

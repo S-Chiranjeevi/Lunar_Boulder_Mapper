@@ -612,15 +612,15 @@ def resolve_calibrated_confidence_threshold(weights_path: str | Path | None) -> 
 
 
 def warmup_model(weights_path: str | Path) -> bool:
-    """Pre-load YOLO weights and run a tiny dummy pass so the first scan is instant."""
+    """Pre-load YOLO weights and warm the production inference size before readiness."""
     path = Path(weights_path)
     if not path.is_file():
         return False
     predictor = _UltralyticsTilePredictor(path)
     model = predictor._load()
     try:
-        dummy = np.zeros((64, 64, 3), dtype=np.uint8)
-        model.predict(source=dummy, imgsz=320, conf=0.5, verbose=False, device="cpu")
+        dummy = np.zeros((640, 640, 3), dtype=np.uint8)
+        model.predict(source=dummy, imgsz=800, conf=0.5, verbose=False, device="cpu")
     except Exception:
         pass
     return True

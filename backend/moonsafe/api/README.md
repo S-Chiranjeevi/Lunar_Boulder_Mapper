@@ -60,3 +60,9 @@ and pluggable detector and risk-grid modules.
   detections remain prototype screening aids (`screening_only: true`), not
   validated mission safety guidance. See `models/README.md` for provenance and
   evaluation details.
+- **10-second screening target**: The web path batches 640px native-resolution
+  tiles at `imgsz=800` with 22% overlap. This keeps a 1.25x tile-to-model scale
+  while reducing tile passes (for a 1536px square raster, 16 tiles become 9).
+  The service warms at the production model size before readiness and caches
+  detections per image/model/options. The included sample measured under 1s on
+  this one-core local CPU; confirm the largest image on the deployed host too.
