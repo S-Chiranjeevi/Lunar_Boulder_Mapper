@@ -318,7 +318,7 @@ function requestGyroFromUserGesture(): void {
 export function App() {
   const [showCover, setShowCover] = useState(() => !shouldStartInRoverMode());
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    shouldStartInRoverMode() ? 'rover_monitor' : '3d_orbit',
+    shouldStartInRoverMode() ? 'rover_monitor' : '2d_map',
   );
   const [hudTab, setHudTab] = useState<HudTab>('overview');
   const [inspectorSubTab, setInspectorSubTab] = useState<InspectorSubTab>('landing');
@@ -1148,7 +1148,7 @@ export function App() {
           }}
           onOpenInput={() => {
             setShowCover(false);
-            setViewMode('3d_orbit');
+            setViewMode('2d_map');
             setRailVisible(true);
             setHudTab('input');
           }}
