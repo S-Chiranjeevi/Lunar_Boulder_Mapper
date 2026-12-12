@@ -24,6 +24,7 @@ from ..dotenv import read_project_dotenv
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 DEFAULT_ADAPTION_MODEL = "deepseek-v4-flash"
+DEFAULT_ADAPTION_VISION_MODEL = "gemma-4-26b-a4b-it"
 _ADAPTION_API_BASE = "https://api.prod.adaptionlabs.ai/api/v1"
 
 
@@ -109,6 +110,20 @@ def resolve_adaption_model(override_model: str | None = None) -> str:
         if isinstance(raw, str) and raw.strip():
             return raw.strip()
     return DEFAULT_ADAPTION_MODEL
+
+
+def resolve_adaption_vision_model(override_model: str | None = None) -> str:
+    """Resolve Adaption multimodal vision model identifier for landing-zone inspection."""
+    dotenv_vars = read_project_dotenv()
+    for raw in (
+        override_model,
+        os.environ.get("ADAPTION_VISION_MODEL"),
+        dotenv_vars.get("ADAPTION_VISION_MODEL"),
+        DEFAULT_ADAPTION_VISION_MODEL,
+    ):
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return DEFAULT_ADAPTION_VISION_MODEL
 
 
 def gemini_status_summary() -> dict[str, Any]:
@@ -880,47 +895,45 @@ def _strip_json_fences(raw_text: str) -> dict[str, Any]:
 
 
 class AdaptionThresholdClient:
-    """Adaption Labs OpenAI-compatible chat client for MoonSafe threshold recommendations."""
+    """Adaption Labs OpenAI-compatible client for threshold chatbot & multimodal landing detection."""
 
     def __init__(
         self,
         *,
         api_key: str | None = None,
         model: str | None = None,
-        timeout_s: float = 20.0,
+        vision_model: str | None = None,
+        timeout_s: float = 25.0,
         transport: TransportFn | None = None,
     ) -> None:
         self._explicit_key = api_key
         self._model = resolve_adaption_model(model)
+        self._vision_model = resolve_adaption_vision_model(vision_model)
+        self._last_used_model = self._model
         self._timeout_s = timeout_s
         self._transport = transport or _default_http_post_json
 
     @property
     def model(self) -> str:
-        return f"adaption/{self._model}"
+        return f"adaption/{self._last_used_model}"
 
-    def recommend_vehicle_thresholds(
+    def _post_chat_json(
         self,
-        vehicle_query: str,
         *,
-        history: Sequence[Mapping[str, str]] | None = None,
+        model: str,
+        messages: Sequence[Mapping[str, Any]],
+        max_tokens: int,
+        required_list_key: str | None = None,
     ) -> dict[str, Any]:
         api_key = resolve_adaption_api_key(self._explicit_key)
         if not api_key:
             raise GeminiNotConfiguredError("ADAPTION_API_KEY is not configured.")
 
-        prompt = _build_threshold_advisor_prompt(vehicle_query, history=history)
         payload = {
-            "model": self._model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "Return strict JSON only matching the requested schema, with no markdown fences.",
-                },
-                {"role": "user", "content": prompt},
-            ],
+            "model": model,
+            "messages": list(messages),
             "temperature": 0.15,
-            "max_tokens": 1200,
+            "max_tokens": max_tokens,
         }
         headers = {
             "Content-Type": "application/json",
@@ -939,7 +952,68 @@ class AdaptionThresholdClient:
         content = message.get("content") if isinstance(message, Mapping) else None
         if not isinstance(content, str) or not content.strip():
             raise GeminiAdvisorError("Adaption response choice had empty content.")
-        return _strip_json_fences(content)
+
+        parsed = _strip_json_fences(content)
+        if required_list_key is not None and not isinstance(parsed.get(required_list_key), list):
+            raise GeminiAdvisorError(f"Adaption output JSON lacked a {required_list_key!r} list.")
+        self._last_used_model = model
+        return parsed
+
+    def recommend_vehicle_thresholds(
+        self,
+        vehicle_query: str,
+        *,
+        history: Sequence[Mapping[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        prompt = _build_threshold_advisor_prompt(vehicle_query, history=history)
+        return self._post_chat_json(
+            model=self._model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Return strict JSON only matching the requested schema, with no markdown fences.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=1200,
+        )
+
+    def evaluate_candidates(
+        self,
+        briefing_png: bytes,
+        image_metadata: Mapping[str, Any],
+        candidates: Sequence[Mapping[str, Any]],
+        *,
+        mime_type: str = "image/jpeg",
+    ) -> dict[str, Any]:
+        prompt = _build_gemini_prompt(image_metadata, candidates)
+        schema_hint = (
+            "\n\nReturn strict JSON only with keys: scene_terrain_summary (string), "
+            "recommended_candidate_id (string), and candidates (array of objects with "
+            "candidate_id, gemini_score [0-100], verdict ['recommended'|'conditional'|'veto'], "
+            "terrain_type, slope_shadow_risk ['low'|'moderate'|'high'], "
+            "crater_hazard ['low'|'moderate'|'high'], surface_roughness ['smooth'|'moderate'|'rough'], "
+            "visual_hazards [string array], reasoning)."
+        )
+        b64 = base64.b64encode(briefing_png).decode("ascii")
+        return self._post_chat_json(
+            model=self._vision_model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Return strict JSON only matching the landing screening schema, with no markdown fences.",
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt + schema_hint},
+                        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                    ],
+                },
+            ],
+            max_tokens=1500,
+            required_list_key="candidates",
+        )
 
 
 def _parse_gemini_structured_response(
@@ -1132,13 +1206,26 @@ def analyze_joint_landing_zones(
         threshold_config=threshold_config,
     )
     candidates = ml_analysis["candidates"]
+    adaption_key = resolve_adaption_api_key()
+    use_adaption_primary = (
+        gemini_client is None
+        and not gemini_api_key
+        and not gemini_model
+        and adaption_key is not None
+    )
+
     cache_key: str | None = None
     if gemini_client is None:
+        effective_model_label = (
+            f"adaption/{resolve_adaption_vision_model()}"
+            if use_adaption_primary
+            else resolve_gemini_model(gemini_model)
+        )
         sig_payload = {
             "image_id": image_metadata.get("image_id"),
             "pad_diameter": ml_analysis["pad_diameter"],
             "unit": ml_analysis["unit"],
-            "model": resolve_gemini_model(gemini_model),
+            "model": effective_model_label,
             "candidates": [
                 (c["candidate_id"], c["center_px"], c["ml_score"]) for c in candidates
             ],
@@ -1157,12 +1244,6 @@ def analyze_joint_landing_zones(
                 model_used=cached_model,
             )
 
-    client = gemini_client or GeminiLandingClient(
-        api_key=gemini_api_key,
-        model=gemini_model,
-        timeout_s=timeout_s,
-    )
-
     briefing_img = render_landing_briefing_png(
         image_path,
         detections,
@@ -1170,12 +1251,51 @@ def analyze_joint_landing_zones(
         image_format="JPEG",
         max_overview_dim=512,
     )
-    gemini_raw = client.evaluate_candidates(
-        briefing_img,
-        image_metadata,
-        candidates,
-        mime_type="image/jpeg",
-    )
+
+    if use_adaption_primary:
+        client: Any = AdaptionThresholdClient(api_key=adaption_key, timeout_s=max(timeout_s, 25.0))
+        try:
+            gemini_raw = client.evaluate_candidates(
+                briefing_img,
+                image_metadata,
+                candidates,
+                mime_type="image/jpeg",
+            )
+        except (GeminiNotConfiguredError, GeminiAdvisorError):
+            if resolve_gemini_api_keys():
+                client = GeminiLandingClient(api_key=gemini_api_key, model=gemini_model, timeout_s=timeout_s)
+                gemini_raw = client.evaluate_candidates(
+                    briefing_img,
+                    image_metadata,
+                    candidates,
+                    mime_type="image/jpeg",
+                )
+            else:
+                raise
+    else:
+        client = gemini_client or GeminiLandingClient(
+            api_key=gemini_api_key,
+            model=gemini_model,
+            timeout_s=timeout_s,
+        )
+        try:
+            gemini_raw = client.evaluate_candidates(
+                briefing_img,
+                image_metadata,
+                candidates,
+                mime_type="image/jpeg",
+            )
+        except (GeminiNotConfiguredError, GeminiAdvisorError):
+            if gemini_client is None and not gemini_api_key and adaption_key is not None:
+                client = AdaptionThresholdClient(api_key=adaption_key, timeout_s=max(timeout_s, 25.0))
+                gemini_raw = client.evaluate_candidates(
+                    briefing_img,
+                    image_metadata,
+                    candidates,
+                    mime_type="image/jpeg",
+                )
+            else:
+                raise
     if cache_key is not None:
         with _CACHE_LOCK:
             if len(_LANDING_SCREENING_CACHE) >= 64:
@@ -1280,13 +1400,19 @@ def recommend_thresholds_for_vehicle(
         gemini_client is None
         and not gemini_api_key
         and not gemini_model
-        and not resolve_gemini_api_keys()
         and adaption_key is not None
     )
 
     if use_adaption_primary:
         client: Any = AdaptionThresholdClient(api_key=adaption_key)
-        raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+        try:
+            raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+        except (GeminiNotConfiguredError, GeminiAdvisorError):
+            if resolve_gemini_api_keys():
+                client = GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
+                raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+            else:
+                raise
     else:
         client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
         try:
