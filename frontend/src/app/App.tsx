@@ -1063,15 +1063,15 @@ export function App() {
   return (
     <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#000000] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar (NASA matte-carbon & vermilion) */}
-      <header className="min-h-12 shrink-0 px-2.5 sm:px-3.5 py-1.5 sm:py-0 pt-[calc(0.375rem+env(safe-area-inset-top))] sm:pt-0 border-b border-white/[0.14] bg-[#111317]/95 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-40">
+      <header className="min-h-12 shrink-0 px-2.5 sm:px-3.5 py-1.5 lg:py-0 pt-[calc(0.375rem+env(safe-area-inset-top))] lg:pt-0 border-b border-white/[0.14] bg-[#111317]/95 flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-40">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setShowCover(true)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-200 hover:text-white px-1.5 sm:px-2 py-1.5 sm:py-1 rounded hover:bg-white/10 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-200 hover:text-white px-2 py-1.5 lg:py-1 rounded hover:bg-white/10 cursor-pointer shrink-0"
           >
             <span>Cover</span>
-            <ChevronDown className="w-4 h-4 sm:w-3 sm:h-3 text-slate-400" />
+            <ChevronDown className="w-4 h-4 lg:w-3 lg:h-3 text-slate-400" />
           </button>
 
           <button
@@ -1080,7 +1080,7 @@ export function App() {
               setRailVisible(true);
               setHudTab('overview');
             }}
-            className="text-xs font-medium text-slate-400 hover:text-white px-1.5 sm:px-2 py-1.5 sm:py-1 rounded hover:bg-white/10 cursor-pointer shrink-0"
+            className="text-xs font-medium text-slate-400 hover:text-white px-2 py-1.5 lg:py-1 rounded hover:bg-white/10 cursor-pointer shrink-0"
           >
             Overview
           </button>
@@ -1093,7 +1093,7 @@ export function App() {
               }
               setViewMode((prev) => (prev === 'rover_monitor' ? '3d_orbit' : 'rover_monitor'));
             }}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded text-xs font-mono border transition-colors cursor-pointer shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 lg:px-2 lg:py-1 rounded text-xs font-mono border transition-colors cursor-pointer shrink-0 ${
               viewMode === 'rover_monitor'
                 ? 'bg-rose-500/20 text-rose-200 border-rose-400/60'
                 : 'bg-[#0a1220] border-slate-700/70 text-sky-300 hover:border-sky-400/50'
@@ -1101,17 +1101,17 @@ export function App() {
             title="Live mobile camera pothole scan & gyroscope tilt guard"
             aria-label="Rover Live"
           >
-            <Compass className="w-[18px] h-[18px] sm:w-3.5 sm:h-3.5" />
-            <span className="hidden sm:inline">Rover</span>
+            <Compass className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
+            <span className="hidden lg:inline">Rover</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-300 hover:border-[#d83933]/70 hover:text-white cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 lg:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-300 hover:border-[#d83933]/70 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
-            <Search className="w-[18px] h-[18px] sm:w-3 sm:h-3 text-[#d83933]" />
+            <Search className="w-5 h-5 lg:w-3 lg:h-3 text-[#d83933]" />
             <span className="hidden sm:inline">Search</span>
             <kbd className="hidden sm:inline-block font-mono text-[10px] px-1 py-0.5 rounded bg-white/10 text-slate-300">
               Ctrl+K
@@ -1184,7 +1184,7 @@ export function App() {
             aria-label="Export GeoJSON"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-200 hover:border-[#d83933]/70 disabled:opacity-40 cursor-pointer"
           >
-            <Download className="w-[18px] h-[18px] sm:w-3.5 sm:h-3.5 text-[#d83933]" />
+            <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
             <span className="hidden lg:inline">Export GeoJSON</span>
           </button>
         </div>

@@ -94,7 +94,7 @@ export function CoverHeroPage({
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-[#03060c]/95 via-[#03060c]/70 to-transparent md:hidden"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-[#03060c]/95 via-[#03060c]/70 to-transparent lg:hidden"
         aria-hidden="true"
       />
 
@@ -125,10 +125,10 @@ export function CoverHeroPage({
       {/* Navbar */}
       <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
         {/* Logo (Left) */}
-        <div className="flex items-center gap-2 text-white font-medium text-base tracking-tight min-w-0">
-          <InfinityIcon size={24} strokeWidth={1.6} className="text-slate-200 shrink-0" />
+        <div className="flex items-center gap-2.5 text-white font-medium text-lg lg:text-base tracking-tight min-w-0">
+          <InfinityIcon size={28} strokeWidth={1.6} className="text-slate-200 shrink-0 lg:w-[22px] lg:h-[22px]" />
           <span className="truncate">MoonSafe</span>
-          <span className="hidden sm:inline font-mono text-[10px] tracking-widest text-slate-400 pl-1 shrink-0">
+          <span className="hidden lg:inline font-mono text-[10px] tracking-widest text-slate-400 pl-1 shrink-0">
             // LRO NAC
           </span>
         </div>
@@ -136,7 +136,7 @@ export function CoverHeroPage({
         {/* Center Liquid Glass Nav Pill */}
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-1 relative"
+          className="hidden lg:flex items-center gap-1 relative"
         >
           <div className="liquid-glass flex items-center gap-1 rounded-xl px-2 py-2">
             <button
@@ -216,7 +216,7 @@ export function CoverHeroPage({
         </nav>
 
         {/* CTAs (Right) */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-3">
           <button
             type="button"
             onClick={onOpenApiModal}
@@ -238,25 +238,25 @@ export function CoverHeroPage({
           type="button"
           onClick={() => setMenuOpen((v) => !v)}
           aria-label="Toggle navigation menu"
-          className="md:hidden liquid-glass text-white p-2.5 rounded-xl cursor-pointer shrink-0"
+          className="lg:hidden liquid-glass text-white p-3 rounded-xl cursor-pointer shrink-0"
         >
-          {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          {menuOpen ? <X size={26} /> : <Menu size={26} />}
         </button>
       </header>
 
       {/* Mobile Menu Drawer */}
       {menuOpen && (
-        <div className="absolute top-[calc(4.25rem+env(safe-area-inset-top))] left-4 right-4 z-30 md:hidden liquid-glass bg-[#060d1b]/95 rounded-2xl p-4 flex flex-col gap-1 max-h-[calc(100dvh-6rem)] overflow-y-auto shadow-2xl">
+        <div className="absolute top-[calc(4.75rem+env(safe-area-inset-top))] left-4 right-4 z-30 lg:hidden liquid-glass bg-[#060d1b]/95 rounded-2xl p-4 flex flex-col gap-1.5 max-h-[calc(100dvh-6.5rem)] overflow-y-auto shadow-2xl">
           <button
             type="button"
             onClick={() => {
               setMenuOpen(false);
               onOpenInput();
             }}
-            className="flex items-center justify-between w-full px-4 py-3 rounded-lg text-sm text-white/90 hover:bg-white/10 cursor-pointer"
+            className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>Upload NAC Raster</span>
-            <Upload size={18} />
+            <Upload size={22} />
           </button>
           <button
             type="button"
@@ -264,10 +264,10 @@ export function CoverHeroPage({
               setMenuOpen(false);
               onOpenGemini();
             }}
-            className="flex items-center justify-between w-full px-4 py-3 rounded-lg text-sm text-white/90 hover:bg-white/10 cursor-pointer"
+            className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>Joint ML + Gemini Consensus</span>
-            <Sparkles size={18} />
+            <Sparkles size={22} />
           </button>
           <button
             type="button"
@@ -275,10 +275,10 @@ export function CoverHeroPage({
               setMenuOpen(false);
               onOpenOrbit();
             }}
-            className="flex items-center justify-between w-full px-4 py-3 rounded-lg text-sm text-white/90 hover:bg-white/10 cursor-pointer"
+            className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>3D Orbit</span>
-            <Globe size={18} />
+            <Globe size={22} />
           </button>
           <button
             type="button"
@@ -286,10 +286,10 @@ export function CoverHeroPage({
               setMenuOpen(false);
               onOpenMap();
             }}
-            className="flex items-center justify-between w-full px-4 py-3 rounded-lg text-sm text-white/90 hover:bg-white/10 cursor-pointer"
+            className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>Hazard Map</span>
-            <Layers size={18} />
+            <Layers size={22} />
           </button>
           <div className="flex gap-2 mt-2 pt-3 border-t border-white/10">
             <button
@@ -341,9 +341,9 @@ export function CoverHeroPage({
             <button
               type="button"
               onClick={onOpenRover}
-              className="liquid-glass text-sky-200 border border-sky-400/40 text-sm sm:text-base font-medium px-6 sm:px-7 py-3 rounded-full hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center gap-2"
+              className="liquid-glass text-sky-200 border border-sky-400/40 text-sm sm:text-base font-medium px-5 sm:px-7 py-2.5 sm:py-3 rounded-full hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center gap-2"
             >
-              <Compass size={16} className="text-sky-300" />
+              <Compass size={20} className="text-sky-300 shrink-0" />
               <span>Rover Guard Live</span>
             </button>
           )}
