@@ -126,7 +126,7 @@ export function CoverHeroPage({
       <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
         {/* Logo (Left) */}
         <div className="flex items-center gap-2.5 text-white font-semibold text-xl lg:text-base tracking-tight min-w-0">
-          <InfinityIcon size={36} strokeWidth={1.7} className="text-slate-200 shrink-0 lg:w-[22px] lg:h-[22px]" />
+          <InfinityIcon strokeWidth={1.7} className="w-9 h-9 lg:w-[22px] lg:h-[22px] text-slate-200 shrink-0" />
           <span className="truncate">MoonSafe</span>
           <span className="hidden lg:inline font-mono text-[10px] tracking-widest text-slate-400 pl-1 shrink-0">
             // LRO NAC
@@ -240,7 +240,7 @@ export function CoverHeroPage({
           aria-label="Toggle navigation menu"
           className="lg:hidden liquid-glass text-white p-3 rounded-xl cursor-pointer shrink-0"
         >
-          {menuOpen ? <X size={34} /> : <Menu size={34} />}
+          {menuOpen ? <X className="w-8 h-8" /> : <Menu className="w-8 h-8" />}
         </button>
       </header>
 
@@ -256,7 +256,7 @@ export function CoverHeroPage({
             className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>Upload NAC Raster</span>
-            <Upload size={26} />
+            <Upload className="w-6 h-6" />
           </button>
           <button
             type="button"
@@ -267,7 +267,7 @@ export function CoverHeroPage({
             className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>Joint ML + Gemini Consensus</span>
-            <Sparkles size={26} />
+            <Sparkles className="w-6 h-6" />
           </button>
           <button
             type="button"
@@ -278,7 +278,7 @@ export function CoverHeroPage({
             className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>3D Orbit</span>
-            <Globe size={26} />
+            <Globe className="w-6 h-6" />
           </button>
           <button
             type="button"
@@ -289,7 +289,7 @@ export function CoverHeroPage({
             className="flex items-center justify-between w-full px-4 py-3.5 rounded-lg text-base text-white/90 hover:bg-white/10 cursor-pointer"
           >
             <span>Hazard Map</span>
-            <Layers size={26} />
+            <Layers className="w-6 h-6" />
           </button>
           <div className="flex gap-2 mt-2 pt-3 border-t border-white/10">
             <button
@@ -343,7 +343,7 @@ export function CoverHeroPage({
               onClick={onOpenRover}
               className="liquid-glass text-sky-200 border border-sky-400/40 text-sm lg:text-base font-medium px-4 lg:px-7 py-3 rounded-full hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
             >
-              <Compass size={24} className="text-sky-300 shrink-0" />
+              <Compass className="w-6 h-6 text-sky-300 shrink-0" />
               <span className="truncate">Rover Guard</span>
             </button>
           )}
