@@ -1,3 +1,4 @@
+import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
