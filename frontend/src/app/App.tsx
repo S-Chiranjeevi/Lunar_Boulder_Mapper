@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
-  Compass,
   Download,
   Globe,
   Map as MapIcon,
@@ -32,9 +31,10 @@ import { ApiConfigModal } from './components/ApiConfigModal';
 import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { CoverHeroPage } from './components/CoverHeroPage';
 import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/TacticalDrawer';
-import { OverlayActionToolbar, TelemetrySceneBar } from './components/WorkbenchToolbars';
+import { TelemetrySceneBar } from './components/WorkbenchToolbars';
 import {
   computeDivertCorridors,
+  evaluateAutonomousFailsafe,
   fetchGeminiStatus,
   isNominalTargetUnsafe,
   LeafletMapCanvas,
@@ -45,6 +45,7 @@ import {
   type OrbitalPin,
   type RecommendedLandingZone,
 } from '../features/map';
+import { evaluateLandingFootprint } from '../features/map/missionTools';
 import type {
   DetectionWithGeo,
   FootprintProbe,
@@ -338,12 +339,11 @@ function requestGyroFromUserGesture(): void {
 export function App() {
   const [showCover, setShowCover] = useState(() => !shouldStartInRoverMode());
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    shouldStartInRoverMode() ? 'rover_monitor' : '3d_orbit',
+    shouldStartInRoverMode() ? 'rover_monitor' : '2d_map',
   );
   const [hudTab, setHudTab] = useState<HudTab>('overview');
   const [inspectorSubTab, setInspectorSubTab] = useState<InspectorSubTab>('landing');
   const [railVisible, setRailVisible] = useState(true);
-  const [navGuideOpen, setNavGuideOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [apiModalOpen, setApiModalOpen] = useState(false);
@@ -688,9 +688,10 @@ export function App() {
   }, [activeGrid, selectedImage, filteredDetections]);
 
   const divertCorridors = useMemo(() => {
-    if (!nominalUnsafe || !selectedImage || recommendedZones.length === 0) {
+    if ((!nominalUnsafe && !recommendedZones.length) || !selectedImage || recommendedZones.length === 0) {
       return [];
     }
+    if (!nominalUnsafe) return [];
     const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
     const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
     return computeDivertCorridors(
@@ -701,6 +702,82 @@ export function App() {
       affine,
     );
   }, [nominalUnsafe, selectedImage, recommendedZones, activeGrid, filteredDetections]);
+
+  const footprintEvaluation = useMemo(() => {
+    if (!footprintProbe || !selectedImage) return null;
+    return evaluateLandingFootprint(
+      footprintProbe.centerPx,
+      footprintProbe.diameter,
+      footprintProbe.unit,
+      selectedImage,
+      filteredDetections,
+      activeGrid,
+    );
+  }, [footprintProbe, selectedImage, filteredDetections, activeGrid]);
+
+  const shadowObscuredPct = useMemo(() => {
+    if (!layers.showShadowSweep || !selectedImage || filteredDetections.length === 0) return 0;
+    const gsdX =
+      selectedImage.gsd_x_m_per_px && selectedImage.gsd_x_m_per_px > 0
+        ? selectedImage.gsd_x_m_per_px
+        : 0.5;
+    const elevRad = (Math.max(5, Math.min(85, layers.sunElevationDeg)) * Math.PI) / 180;
+    const cotElev = 1 / Math.tan(elevRad);
+    let shadowAreaPx = 0;
+    for (const d of filteredDetections.slice(0, 400)) {
+      const wPx = Math.max(1, Math.abs(d.bbox_px[2] - d.bbox_px[0]));
+      const hPx = Math.max(1, Math.abs(d.bbox_px[3] - d.bbox_px[1]));
+      const heightM =
+        d.estimated_size_m && d.estimated_size_m > 0
+          ? d.estimated_size_m * 0.55
+          : (wPx + hPx) * 0.5 * gsdX * 0.55;
+      const shadowLenPx = (heightM * cotElev) / gsdX;
+      shadowAreaPx += Math.max(wPx, hPx) * shadowLenPx;
+    }
+    const totalPx = Math.max(1, selectedImage.width_px * selectedImage.height_px);
+    return Math.min(100, (shadowAreaPx / totalPx) * 100);
+  }, [layers.showShadowSweep, layers.sunElevationDeg, selectedImage, filteredDetections]);
+
+  const autonomousFailsafe = useMemo(() => {
+    if (!selectedImage) return null;
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return evaluateAutonomousFailsafe({
+      safeTerrainPct,
+      riskGrid: activeGrid,
+      detections: filteredDetections,
+      imageMetadata: selectedImage,
+      canvasFrame,
+      affine,
+      recommendedZones,
+      footprintEvaluation,
+      shadowObscuredPct,
+    });
+  }, [
+    selectedImage,
+    activeGrid,
+    safeTerrainPct,
+    filteredDetections,
+    recommendedZones,
+    footprintEvaluation,
+    shadowObscuredPct,
+  ]);
+
+  const activeDivertCorridors = useMemo(() => {
+    if ((!nominalUnsafe && !autonomousFailsafe?.active) || !selectedImage || recommendedZones.length === 0) {
+      return [];
+    }
+    if (divertCorridors.length > 0) return divertCorridors;
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return computeDivertCorridors(
+      recommendedZones,
+      filteredDetections,
+      selectedImage,
+      canvasFrame,
+      affine,
+    );
+  }, [nominalUnsafe, autonomousFailsafe?.active, divertCorridors, selectedImage, recommendedZones, activeGrid, filteredDetections]);
 
   const handleSetTraverseMode = useCallback((next: boolean) => {
     setTraverseMode(next);
@@ -713,13 +790,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const shouldShowSafe = isLowSafeTerrain || nominalUnsafe;
+    const shouldShowSafe =
+      isLowSafeTerrain || nominalUnsafe || Boolean(autonomousFailsafe?.active);
     setLayers((prev) =>
       prev.showSafeZones === shouldShowSafe
         ? prev
         : { ...prev, showSafeZones: shouldShowSafe },
     );
-  }, [isLowSafeTerrain, nominalUnsafe, activeGrid]);
+  }, [isLowSafeTerrain, nominalUnsafe, autonomousFailsafe?.active, activeGrid]);
+
+  const lastAutoFailsafeSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autonomousFailsafe?.active) {
+      lastAutoFailsafeSigRef.current = null;
+      return;
+    }
+    const sig = `${results?.job_id ?? 'nojob'}:${autonomousFailsafe.triggerSignature}`;
+    if (lastAutoFailsafeSigRef.current === sig) return;
+    lastAutoFailsafeSigRef.current = sig;
+
+    if (autonomousFailsafe.autoSelectedZone) {
+      const zone = autonomousFailsafe.autoSelectedZone;
+      setSelectedLandingZoneId(zone.id);
+      setFocusedLandingZone({ id: zone.id, nonce: Date.now() });
+    }
+    setVerdictDismissed(false);
+    setVerdictNonce((n) => n + 1);
+  }, [autonomousFailsafe, results?.job_id]);
 
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
@@ -1182,7 +1279,7 @@ export function App() {
           }}
           onOpenInput={() => {
             setShowCover(false);
-            setViewMode('3d_orbit');
+            setViewMode('2d_map');
             setRailVisible(true);
             setHudTab('input');
           }}
@@ -1228,9 +1325,9 @@ export function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#070d19] text-[#f1f5f9] select-none">
+    <div className="moonsafe-space min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#060818] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar */}
-      <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0a1222]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
+      <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-1.5 min-w-0">
           <button
             type="button"
@@ -1241,41 +1338,21 @@ export function App() {
             <ChevronDown className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-slate-300 lg:text-slate-400" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setRailVisible(true);
-              setHudTab('overview');
-            }}
-            className="hidden sm:inline-flex text-base sm:text-lg lg:text-xs font-medium text-slate-200 lg:text-slate-300 hover:text-white px-3 py-2.5 lg:px-2 lg:py-1 rounded-xl lg:rounded-md hover:bg-white/10 cursor-pointer shrink-0"
-          >
-            Overview
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (viewMode !== 'rover_monitor') {
-                requestGyroFromUserGesture();
-              }
-              setViewMode((prev) => (prev === 'rover_monitor' ? '3d_orbit' : 'rover_monitor'));
-            }}
-            className={`hidden sm:inline-flex items-center gap-2 lg:gap-1.5 px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg text-base lg:text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
-              viewMode === 'rover_monitor'
-                ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
-                : 'bg-[#0c162b] border-slate-700/70 text-sky-300 hover:border-sky-400/50'
-            }`}
-            title="Live mobile camera pothole scan & gyroscope tilt guard"
-            aria-label="Rover Live"
-          >
-            <Compass className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
-            <span className="hidden lg:inline">Rover</span>
-          </button>
+          {viewMode === 'rover_monitor' && (
+            <button
+              type="button"
+              onClick={() => setViewMode('3d_orbit')}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700/70 bg-[#151f3b] px-3 py-2 text-sm text-slate-200 transition-colors hover:border-sky-400/50 hover:text-white"
+            >
+              <ChevronDown className="h-4 w-4 rotate-90 text-sky-400" />
+              <span>Exit Rover Guard</span>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-2 lg:gap-1.5 px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#0c162b] border border-slate-700/70 text-base lg:text-xs text-slate-100 lg:text-slate-300 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 lg:gap-1.5 px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#151f3b] border border-slate-700/70 text-base lg:text-xs text-slate-100 lg:text-slate-300 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
             <Search className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400" />
@@ -1305,27 +1382,10 @@ export function App() {
 
         {/* Right Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden lg:inline-flex rounded-lg bg-[#070d19] border border-slate-800 p-0.5 text-[11px]">
-            {(['lander', 'rover', 'custom'] as ThresholdProfile[]).map((prof) => (
-              <button
-                key={prof}
-                type="button"
-                onClick={() => setSelectedProfile(prof)}
-                className={`px-2.5 py-1 rounded-md capitalize transition-colors cursor-pointer ${
-                  selectedProfile === prof
-                    ? 'bg-sky-500/20 text-sky-200 border border-sky-400/45 font-medium'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                {prof}
-              </button>
-            ))}
-          </div>
-
           <button
             type="button"
             onClick={() => setApiModalOpen(true)}
-            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#0c162b] border border-slate-700/70 text-sm lg:text-[11px] font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
+            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#151f3b] border border-slate-700/70 text-sm lg:text-[11px] font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
           >
             <span className="hidden sm:inline text-slate-300 lg:text-slate-400">API</span>
             <span
@@ -1349,7 +1409,7 @@ export function App() {
             onClick={handleExportGeoJson}
             disabled={!results && !selectedImage}
             aria-label="Export GeoJSON"
-            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#0c162b] border border-slate-700/70 text-sm lg:text-xs font-medium lg:font-normal text-slate-100 lg:text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#151f3b] border border-slate-700/70 text-sm lg:text-xs font-medium lg:font-normal text-slate-100 lg:text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400" />
             <span className="hidden lg:inline">Export GeoJSON</span>
@@ -1357,8 +1417,25 @@ export function App() {
         </div>
       </header>
 
-      {/* Mobile Docked Scene, View-Mode & Layer Controls (< lg) */}
-      <div className="lg:hidden shrink-0 border-b border-slate-800/80 bg-[#081020]/95 px-2.5 py-2 flex flex-col gap-1.5 z-30">
+      {viewMode !== 'rover_monitor' && (
+        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#101832]/90 px-3 py-2">
+          <TelemetrySceneBar
+            sceneTitle={sceneTitle}
+            selectedImage={selectedImage}
+            gsdDisplay={gsdDisplay}
+            coordsLabel={activeRegion.coordsLabel}
+            viewMode={viewMode}
+            onCycleScene={cycleScene}
+            onSelectViewMode={handleSelectViewMode}
+            variant="desktop"
+            showSceneCycle={false}
+            showModeTabs
+          />
+        </div>
+      )}
+
+      {/* Mobile Docked Scene and View Controls (< lg) */}
+      <div className="lg:hidden shrink-0 border-b border-slate-800/80 bg-[#101832]/95 px-2.5 py-2 flex flex-col gap-1.5 z-30">
         <TelemetrySceneBar
           sceneTitle={sceneTitle}
           selectedImage={selectedImage}
@@ -1369,35 +1446,12 @@ export function App() {
           onSelectViewMode={handleSelectViewMode}
           variant="mobile"
         />
-        {viewMode !== 'rover_monitor' && (
-          <OverlayActionToolbar
-            viewMode={viewMode}
-            layers={layers}
-            filteredDetectionsCount={filteredDetections.length}
-            riskGridCellCount={activeGrid?.cells.length ?? 0}
-            splitCompare={splitCompare}
-            traverseMode={traverseMode}
-            crossSectionMode={crossSectionMode}
-            onBackToOrbit={() => setViewMode('3d_orbit')}
-            onTrySampleScene={() => cycleScene(1)}
-            onToggleImage={() => setLayers((prev) => ({ ...prev, showImage: !prev.showImage }))}
-            onToggleDetections={() =>
-              setLayers((prev) => ({ ...prev, showDetections: !prev.showDetections }))
-            }
-            onToggleRiskGrid={() =>
-              setLayers((prev) => ({ ...prev, showRiskGrid: !prev.showRiskGrid }))
-            }
-            onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
-            onToggleTraverseMode={() => handleSetTraverseMode(!traverseMode)}
-            onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
-          />
-        )}
       </div>
 
       {/* Main Full-Viewport Orbital / Map Stage + Scrollable Mobile HUD */}
       <div className="relative flex-1 flex flex-col lg:min-h-0 w-full">
         <main
-          className={`relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
+          className={`moonsafe-space-stage relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
             viewMode === 'rover_monitor'
               ? 'min-h-[70dvh] h-auto overflow-hidden'
               : (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
@@ -1412,7 +1466,7 @@ export function App() {
                 ? 'relative lg:absolute lg:inset-0'
                 : 'absolute inset-0'
             } z-0 transition-all duration-200 ${
-              viewMode === '2d_map' && railVisible ? 'lg:pr-[376px]' : ''
+              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[476px]' : ''
             }`}
           >
           {viewMode === '3d_orbit' && (
@@ -1498,10 +1552,15 @@ export function App() {
                 onChangeTraverseMode={handleSetTraverseMode}
                 crossSectionMode={crossSectionMode}
                 onChangeCrossSectionMode={handleSetCrossSectionMode}
-                landingZones={layers.showSafeZones || nominalUnsafe ? recommendedZones : []}
-                divertCorridors={divertCorridors}
+                landingZones={
+                  layers.showSafeZones || nominalUnsafe || Boolean(autonomousFailsafe?.active)
+                    ? recommendedZones
+                    : []
+                }
+                divertCorridors={activeDivertCorridors}
                 selectedLandingZoneId={selectedLandingZoneId}
                 focusedLandingZone={focusedLandingZone}
+                autonomousFailsafe={autonomousFailsafe}
                 onSelect={(f) => {
                   setSelectedFeature(f);
                   if (f) {
@@ -1510,7 +1569,13 @@ export function App() {
                     setInspectorSubTab('boulders');
                   }
                 }}
-                onPlaceProbe={() => {}}
+                onPlaceProbe={(centerPx) =>
+                  setFootprintProbe({
+                    centerPx,
+                    diameter: selectedProfile === 'rover' ? 8 : 25,
+                    unit: 'm',
+                  })
+                }
                 onAddTraverseWaypoint={() => {}}
                 onSelectLandingCandidate={handleSelectCandidate}
                 onSelectLandingZone={(zone) => setSelectedLandingZoneId(zone?.id ?? null)}
@@ -1569,113 +1634,14 @@ export function App() {
           )}
         </div>
 
-        {/* Desktop Floating Top-Left Options: Back to Orbit, Sample Scene & 2D Overlay Controls */}
-        {viewMode !== 'rover_monitor' && (
-          <div className="hidden lg:block absolute top-3 left-3 z-20 max-w-[calc(100%-420px)]">
-            <OverlayActionToolbar
-              viewMode={viewMode}
-              layers={layers}
-              filteredDetectionsCount={filteredDetections.length}
-              riskGridCellCount={activeGrid?.cells.length ?? 0}
-              splitCompare={splitCompare}
-              traverseMode={traverseMode}
-              crossSectionMode={crossSectionMode}
-              onBackToOrbit={() => setViewMode('3d_orbit')}
-              onTrySampleScene={() => cycleScene(1)}
-              onToggleImage={() => setLayers((prev) => ({ ...prev, showImage: !prev.showImage }))}
-              onToggleDetections={() =>
-                setLayers((prev) => ({ ...prev, showDetections: !prev.showDetections }))
-              }
-              onToggleRiskGrid={() =>
-                setLayers((prev) => ({ ...prev, showRiskGrid: !prev.showRiskGrid }))
-              }
-              onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
-              onToggleTraverseMode={() => handleSetTraverseMode(!traverseMode)}
-              onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
-            />
-          </div>
-        )}
-
-        {/* Desktop Floating Top-Center Telemetry & View Mode Bar (hidden in 2D map and rover monitor) */}
-        {viewMode !== '2d_map' && viewMode !== 'rover_monitor' && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)] hidden lg:flex">
-            <TelemetrySceneBar
-              sceneTitle={sceneTitle}
-              selectedImage={selectedImage}
-              gsdDisplay={gsdDisplay}
-              coordsLabel={activeRegion.coordsLabel}
-              viewMode={viewMode}
-              onCycleScene={cycleScene}
-              onSelectViewMode={handleSelectViewMode}
-              variant="desktop"
-            />
-          </div>
-        )}
-
-        {/* Floating Bottom-Left Navigation Guide (hidden in 2D map and rover monitor) */}
-        {viewMode !== '2d_map' && viewMode !== 'rover_monitor' && navGuideOpen && (
-          <div className="hidden md:flex flex-col gap-2 absolute bottom-4 left-4 z-20 w-56 bg-[#111317]/95 backdrop-blur-md rounded-[6px] p-3 border border-white/15 text-[11px] shadow-lg">
-            <div className="flex items-center justify-between text-[#ff938e] font-mono text-[10px] tracking-wider font-semibold">
-              <span>NAVIGATION GUIDE</span>
-              <button
-                type="button"
-                onClick={() => setNavGuideOpen(false)}
-                className="text-slate-400 hover:text-white cursor-pointer"
-                aria-label="Close navigation guide"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-            <div className="text-[10px] font-mono text-slate-500 uppercase">Keyboard</div>
-            <div className="flex justify-between text-slate-300">
-              <span>Cycle scenes</span>
-              <kbd className="font-mono text-[10px] px-1 rounded bg-white/10 text-slate-200">[ | ]</kbd>
-            </div>
-            <div className="flex justify-between text-slate-300">
-              <span>Search scenes</span>
-              <kbd className="font-mono text-[10px] px-1 rounded bg-white/10 text-slate-200">Ctrl+K</kbd>
-            </div>
-            <div className="flex justify-between text-slate-300">
-              <span>Toggle 3D / 2D</span>
-              <kbd className="font-mono text-[10px] px-1 rounded bg-white/10 text-slate-200">M</kbd>
-            </div>
-            <div className="flex justify-between text-slate-300">
-              <span>Close modal</span>
-              <kbd className="font-mono text-[10px] px-1 rounded bg-white/10 text-slate-200">Esc</kbd>
-            </div>
-            <div className="text-[10px] font-mono text-slate-500 uppercase pt-1 border-t border-white/10">
-              3D Orbit Controls
-            </div>
-            <div className="flex justify-between text-slate-300">
-              <span>Rotate / Pan</span>
-              <span className="font-mono text-[10px] text-slate-400">Left drag</span>
-            </div>
-            <div className="flex justify-between text-slate-300">
-              <span>Zoom</span>
-              <span className="font-mono text-[10px] text-slate-400">Scroll</span>
-            </div>
-          </div>
-        )}
-
-        {/* Floating Bottom-Center Status Pill (hidden when verdict banner is displayed or in rover monitor) */}
-        {viewMode !== 'rover_monitor' && (!landingVerdict || verdictDismissed) && (
-          <div className="pointer-events-none hidden xl:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-[#111317]/95 border border-white/15 rounded-[6px] px-4 py-1.5 font-mono text-[10.5px] tracking-wider text-slate-400 uppercase">
-            {viewMode === '3d_orbit'
-              ? '3D LRO ORBITAL CONTEXT · CLICK ANY PIN TO LOCK REGION OR PRESS [M] FOR 2D HAZARD MAP'
-              : viewMode === '2d_map'
-                ? `2D HAZARD MAP · ${filteredDetections.length} BOULDERS VISIBLE · FILTER CONFIDENCE IN INSPECTOR`
-                : '3D SURFACE RELIEF · DRAG TO ORBIT · SCROLL TO ZOOM'}
-          </div>
-        )}
-
         {/* Toggle Show HUD Button when hidden */}
         {!railVisible && viewMode !== 'rover_monitor' && (
           <button
             type="button"
             onClick={() => setRailVisible(true)}
-            className="absolute top-3 right-3 z-20 bg-[#111317]/95 border border-[#d83933]/60 rounded-[4px] px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
+            className="absolute top-3 left-3 z-20 bg-[#11182e]/95 border border-[#d83933]/60 rounded-lg px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
           >
-            &lt; HUD
+            Open workspace panel
           </button>
         )}
       </main>
@@ -1692,11 +1658,11 @@ export function App() {
               setViewMode('2d_map');
               setFitSignal((n) => n + 1);
             }}
-            onOpenOrbit={() => setViewMode('3d_orbit')}
             sceneTitle={sceneTitle}
             sceneProduct={sceneProduct}
             gsdDisplay={gsdDisplay}
             selectedProfile={selectedProfile}
+            onChangeProfile={setSelectedProfile}
             images={images}
             selectedImage={selectedImage}
             selectedImageId={selectedImageId}
@@ -1705,6 +1671,8 @@ export function App() {
             sampleRegions={ORBITAL_SAMPLE_REGIONS}
             onSelectScene={handleSelectScene}
             onRefreshWorkspace={() => void refreshWorkspace()}
+            onOpenSearch={() => setSearchOpen(true)}
+            onExportGeoJson={handleExportGeoJson}
             jobIsRunning={jobIsRunning}
             activeJob={activeJob}
             scanElapsedSec={scanElapsedSec}
@@ -1721,6 +1689,7 @@ export function App() {
             recommendedZones={recommendedZones}
             selectedLandingZoneId={selectedLandingZoneId}
             onLocateLandingZone={handleLocateLandingZone}
+            autonomousFailsafe={autonomousFailsafe}
             pendingFile={pendingFile}
             pendingManifest={pendingManifest}
             onChangePendingFile={handleSelectRasterFile}
@@ -1799,6 +1768,10 @@ export function App() {
                 return next;
               });
             }}
+            splitCompare={splitCompare}
+            onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
+            crossSectionMode={crossSectionMode}
+            onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
             selectedFeature={selectedFeature}
             onSelectFeature={setSelectedFeature}
             onHoverDetection={setHoveredDetectionId}
@@ -1811,7 +1784,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-[6px] border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 bg-[#111317]/95 ${
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-[6px] border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 bg-[#11182e]/95 ${
             landingVerdict.tone === 'emerald'
               ? 'border-emerald-400/60 text-emerald-100'
               : landingVerdict.tone === 'amber'
@@ -1839,22 +1812,35 @@ export function App() {
             <div className="font-mono text-[11px] opacity-85 truncate">
               {landingVerdict.subtitle}
             </div>
-            {(isLowSafeTerrain || nominalUnsafe) && recommendedZones.length > 0 && (
-              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 space-y-0.5">
-                <div className="truncate">
-                  Nearest Safe Pad: {recommendedZones[0].rank} (
-                  {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
-                  {recommendedZones[0].nearestBoulderM !== null
-                    ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
-                    : 'No Boulders Detected'}
-                  )
-                </div>
-                {divertCorridors[0] && (
+            {(isLowSafeTerrain || nominalUnsafe || autonomousFailsafe?.active) && (
+              <div className="font-mono text-[11px] font-semibold mt-0.5 space-y-0.5">
+                {autonomousFailsafe?.active && (
+                  <div
+                    className={
+                      autonomousFailsafe.severity === 'critical'
+                        ? 'text-[#ff8b86]'
+                        : 'text-amber-300'
+                    }
+                  >
+                    {autonomousFailsafe.throttleAdvisory}
+                  </div>
+                )}
+                {recommendedZones.length > 0 && (
+                  <div className="text-[#10b981] truncate">
+                    Nearest Safe Pad: {recommendedZones[0].rank} (
+                    {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
+                    {recommendedZones[0].nearestBoulderM !== null
+                      ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
+                      : 'No Boulders Detected'}
+                    )
+                  </div>
+                )}
+                {activeDivertCorridors[0] && (
                   <div className="text-[10.5px] text-sky-300 font-medium truncate">
-                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
-                    {divertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
-                    {divertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
-                    {divertCorridors[0].landmarkLock}
+                    Divert: ΔR {activeDivertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
+                    {activeDivertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
+                    {activeDivertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
+                    {activeDivertCorridors[0].landmarkLock}
                   </div>
                 )}
               </div>
@@ -1888,7 +1874,7 @@ export function App() {
           onClick={() => setSearchOpen(false)}
         >
           <div
-            className="bg-[#111317] rounded-[6px] w-full max-w-md border border-white/20 p-3 flex flex-col gap-2 shadow-2xl"
+            className="bg-[#11182e] rounded-[6px] w-full max-w-md border border-white/20 p-3 flex flex-col gap-2 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2 border-b border-white/10 pb-2">

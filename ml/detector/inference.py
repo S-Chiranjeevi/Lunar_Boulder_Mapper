@@ -159,6 +159,7 @@ def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
             norm = np.clip((clean - lo) * (255.0 / (hi - lo)), 0.0, 255.0).astype(np.uint8)
             norm = np.where(valid_mask, norm, 0)
         norm = _enhance_low_contrast_u8(norm)
+        norm = np.where(valid_mask, norm, 0)
         return np.repeat(norm[:, :, None], 3, axis=2)
 
     if image.mode == "L":

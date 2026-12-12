@@ -1,17 +1,9 @@
 import {
-  Activity,
-  ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  Columns2,
   Crosshair,
-  Eye,
-  Grid3x3,
-  Route,
-  Sparkles,
 } from 'lucide-react';
 import type { ImageMetadata } from '../types/contracts';
-import type { MapLayerState } from '../../features/map/types';
 
 export type WorkbenchViewMode = '3d_orbit' | '3d_surface' | '2d_map' | 'rover_monitor';
 
@@ -31,6 +23,8 @@ interface TelemetrySceneBarProps {
   onCycleScene: (delta: number) => void;
   onSelectViewMode: (mode: WorkbenchViewMode) => void;
   variant: 'desktop' | 'mobile';
+  showSceneCycle?: boolean;
+  showModeTabs?: boolean;
 }
 
 /**
@@ -138,162 +132,6 @@ export function TelemetrySceneBar({
           </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-interface OverlayActionToolbarProps {
-  viewMode: WorkbenchViewMode;
-  layers: MapLayerState;
-  filteredDetectionsCount: number;
-  riskGridCellCount: number;
-  splitCompare: boolean;
-  traverseMode: boolean;
-  crossSectionMode?: boolean;
-  onBackToOrbit: () => void;
-  onTrySampleScene: () => void;
-  onToggleImage: () => void;
-  onToggleDetections: () => void;
-  onToggleRiskGrid: () => void;
-  onToggleSplitCompare: () => void;
-  onToggleTraverseMode: () => void;
-  onToggleCrossSectionMode?: () => void;
-}
-
-/**
- * Renders the 3D Orbit return button, sample scene trigger, and 2D hazard layer/tool toggles.
- */
-export function OverlayActionToolbar({
-  viewMode,
-  layers,
-  filteredDetectionsCount,
-  riskGridCellCount,
-  splitCompare,
-  traverseMode,
-  crossSectionMode = false,
-  onBackToOrbit,
-  onTrySampleScene,
-  onToggleImage,
-  onToggleDetections,
-  onToggleRiskGrid,
-  onToggleSplitCompare,
-  onToggleTraverseMode,
-  onToggleCrossSectionMode,
-}: OverlayActionToolbarProps) {
-  const layerToggles = [
-    {
-      key: 'image',
-      label: 'Raw Orbiter',
-      active: layers.showImage,
-      icon: Eye,
-      onClick: onToggleImage,
-    },
-    {
-      key: 'detections',
-      label: `YOLO Detections (${filteredDetectionsCount})`,
-      active: layers.showDetections,
-      icon: Crosshair,
-      onClick: onToggleDetections,
-    },
-    {
-      key: 'grid',
-      label: `Hazard Grid (${riskGridCellCount})`,
-      active: layers.showRiskGrid,
-      icon: Grid3x3,
-      onClick: onToggleRiskGrid,
-    },
-  ];
-
-  return (
-    <div className="flex flex-wrap items-center gap-2 lg:gap-1.5 w-full lg:w-auto max-w-full">
-      {viewMode !== '3d_orbit' && (
-        <button
-          type="button"
-          onClick={onBackToOrbit}
-          className="hidden lg:inline-flex bg-[#0c1424]/92 backdrop-blur-md px-2.5 py-1.5 rounded-xl font-mono text-[11px] text-slate-200 border border-slate-700/80 hover:border-sky-400/60 hover:text-white items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span>3D ORBIT</span>
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={onTrySampleScene}
-        className="flex-1 sm:flex-initial bg-[#0c1424]/92 backdrop-blur-md px-4 py-3 lg:px-2.5 lg:py-1.5 rounded-xl text-sm sm:text-base lg:text-xs font-medium lg:font-normal text-sky-200 border border-sky-400/35 hover:border-sky-400/70 inline-flex items-center justify-center gap-2 lg:gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-      >
-        <Sparkles className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400 shrink-0" />
-        <span>Sample scene</span>
-      </button>
-
-      {viewMode === '2d_map' && (
-        <div className="w-full lg:w-auto bg-[#0c1424]/92 backdrop-blur-md p-1.5 lg:px-1.5 lg:py-1 rounded-xl border border-slate-700/70 grid grid-cols-2 sm:grid-cols-3 lg:inline-flex lg:flex-wrap items-center gap-1.5 lg:gap-1 text-sm lg:text-xs shadow-lg max-w-full">
-          {layerToggles.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={item.onClick}
-                className={`px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-lg inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1.5 border transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
-                  item.active
-                    ? 'bg-sky-500/20 text-sky-200 border-sky-400/50 font-medium'
-                    : 'bg-transparent text-slate-300 lg:text-slate-400 border-transparent hover:text-white lg:hover:text-slate-200'
-                }`}
-              >
-                <Icon className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-
-          <span className="hidden lg:inline-block h-4 w-px bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
-
-          <button
-            type="button"
-            onClick={onToggleSplitCompare}
-            className={`px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-lg inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-              splitCompare
-                ? 'bg-sky-500/20 text-sky-200 border-sky-400/50 font-medium'
-                : 'bg-transparent text-slate-300 border-transparent hover:text-white'
-            }`}
-          >
-            <Columns2 className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
-            <span>Split</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTraverseMode}
-            aria-pressed={traverseMode}
-            className={`px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-lg inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-              traverseMode
-                ? 'bg-sky-500/25 text-sky-200 border-sky-400/60 font-medium'
-                : 'bg-transparent text-slate-300 border-transparent hover:text-white'
-            }`}
-          >
-            <Route className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
-            <span>Traverse</span>
-          </button>
-
-          {onToggleCrossSectionMode && (
-            <button
-              type="button"
-              onClick={onToggleCrossSectionMode}
-              aria-pressed={crossSectionMode}
-              className={`px-3.5 py-2.5 lg:py-2 rounded-lg inline-flex items-center justify-center lg:justify-start gap-2 border transition-colors cursor-pointer whitespace-nowrap ${
-                crossSectionMode
-                  ? 'bg-[#d83933]/25 text-[#ffb4b0] border-[#d83933]/70 font-medium'
-                  : 'bg-transparent text-slate-300 border-transparent hover:text-white'
-              }`}
-              title="Interactive Elevation & Hazard Cross-Section Profiler"
-            >
-              <Activity className="w-5 h-5 shrink-0" />
-              <span>Cross-Section Profile</span>
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }
