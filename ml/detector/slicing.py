@@ -6,6 +6,11 @@ import math
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover - pure-Python fallback if numpy is absent
+    _np = None  # type: ignore[assignment]
+
 
 @dataclass(frozen=True)
 class TileWindow:
@@ -127,53 +132,199 @@ def merge_tile_detections(
         return []
 
     if strategy == "nms":
+        if _np is not None:
+            return _merge_nms_numpy(ordered, iou_threshold, ios_threshold, max_detections)
         kept: list[dict[str, Any]] = []
+        kept_coords: list[tuple[float, float, float, float]] = []
         for candidate in ordered:
             c_box = candidate["bbox_px"]
+            cx1, cy1, cx2, cy2 = float(c_box[0]), float(c_box[1]), float(c_box[2]), float(c_box[3])
             is_dup = False
-            for existing in kept:
-                iou, ios = box_iou_and_ios(c_box, existing["bbox_px"])
+            for idx, (ex1, ey1, ex2, ey2) in enumerate(kept_coords):
+                if cx2 <= ex1 or ex2 <= cx1 or cy2 <= ey1 or ey2 <= cy1:
+                    continue
+                iou, ios = box_iou_and_ios(c_box, kept[idx]["bbox_px"])
                 if iou >= iou_threshold or ios >= ios_threshold:
                     is_dup = True
                     break
             if not is_dup:
                 kept.append(candidate)
+                kept_coords.append((cx1, cy1, cx2, cy2))
                 if len(kept) >= max_detections:
                     break
         return kept
 
-    # Weighted box fusion (WBF) over overlapping tile predictions.
+    if _np is not None:
+        return _merge_wbf_numpy(ordered, iou_threshold, ios_threshold, max_detections)
+
+    # Weighted box fusion (WBF) pure-Python fallback over overlapping tile predictions.
     clusters: list[list[dict[str, Any]]] = []
     cluster_rep_boxes: list[list[float]] = []
+    cluster_w_sums: list[list[float]] = []
+    cluster_w_totals: list[float] = []
 
     for candidate in ordered:
         c_box = [float(v) for v in candidate["bbox_px"]]
+        cx1, cy1, cx2, cy2 = c_box
         matched_idx: int | None = None
         best_iou = -1.0
         for idx, rep_box in enumerate(cluster_rep_boxes):
+            if cx2 <= rep_box[0] or rep_box[2] <= cx1 or cy2 <= rep_box[1] or rep_box[3] <= cy1:
+                continue
             iou, ios = box_iou_and_ios(c_box, rep_box)
             if (iou >= iou_threshold or ios >= ios_threshold) and iou > best_iou:
                 best_iou = iou
                 matched_idx = idx
 
+        w = max(1e-6, float(candidate["confidence"]))
         if matched_idx is None:
             clusters.append([candidate])
             cluster_rep_boxes.append(c_box)
+            cluster_w_sums.append([c_box[0] * w, c_box[1] * w, c_box[2] * w, c_box[3] * w])
+            cluster_w_totals.append(w)
         else:
-            cluster = clusters[matched_idx]
-            cluster.append(candidate)
-            total_w = sum(max(1e-6, float(d["confidence"])) for d in cluster)
-            fused = [
-                sum(float(d["bbox_px"][axis]) * max(1e-6, float(d["confidence"])) for d in cluster) / total_w
-                for axis in range(4)
-            ]
-            cluster_rep_boxes[matched_idx] = fused
+            clusters[matched_idx].append(candidate)
+            w_sum = cluster_w_sums[matched_idx]
+            w_tot = cluster_w_totals[matched_idx] + w
+            cluster_w_totals[matched_idx] = w_tot
+            for axis in range(4):
+                w_sum[axis] += c_box[axis] * w
+            cluster_rep_boxes[matched_idx] = [w_sum[axis] / w_tot for axis in range(4)]
 
     merged: list[dict[str, Any]] = []
     for cluster, fused_box in zip(clusters, cluster_rep_boxes):
         top = dict(cluster[0])
         top["bbox_px"] = [round(v, 4) if math.isfinite(v) else v for v in fused_box]
         top["confidence"] = max(float(d["confidence"]) for d in cluster)
+        merged.append(top)
+
+    merged.sort(key=lambda d: float(d["confidence"]), reverse=True)
+    return merged[:max_detections]
+
+
+def _merge_nms_numpy(
+    ordered: list[dict[str, Any]],
+    iou_threshold: float,
+    ios_threshold: float,
+    max_detections: int,
+) -> list[dict[str, Any]]:
+    boxes = _np.array([d["bbox_px"] for d in ordered], dtype=_np.float64)
+    areas = _np.maximum(0.0, boxes[:, 2] - boxes[:, 0]) * _np.maximum(0.0, boxes[:, 3] - boxes[:, 1])
+
+    cap = min(max_detections, len(ordered))
+    kept_boxes = _np.empty((cap, 4), dtype=_np.float64)
+    kept_areas = _np.empty(cap, dtype=_np.float64)
+    kept: list[dict[str, Any]] = []
+    n_kept = 0
+
+    for i, candidate in enumerate(ordered):
+        cx1, cy1, cx2, cy2 = boxes[i]
+        c_area = areas[i]
+        is_dup = False
+        if n_kept > 0:
+            kb = kept_boxes[:n_kept]
+            mask = (kb[:, 2] > cx1) & (kb[:, 0] < cx2) & (kb[:, 3] > cy1) & (kb[:, 1] < cy2)
+            if _np.any(mask):
+                sub = kb[mask]
+                sub_areas = kept_areas[:n_kept][mask]
+                iw = _np.maximum(0.0, _np.minimum(sub[:, 2], cx2) - _np.maximum(sub[:, 0], cx1))
+                ih = _np.maximum(0.0, _np.minimum(sub[:, 3], cy2) - _np.maximum(sub[:, 1], cy1))
+                inter = iw * ih
+                pos = inter > 0.0
+                if _np.any(pos):
+                    inter_p = inter[pos]
+                    sub_a = sub_areas[pos]
+                    union = sub_a + c_area - inter_p
+                    iou = _np.where(union > 0.0, inter_p / union, 0.0)
+                    min_a = _np.minimum(sub_a, c_area)
+                    ios = _np.where(min_a > 0.0, inter_p / min_a, 0.0)
+                    if _np.any((iou >= iou_threshold) | (ios >= ios_threshold)):
+                        is_dup = True
+        if not is_dup:
+            kept_boxes[n_kept] = boxes[i]
+            kept_areas[n_kept] = c_area
+            n_kept += 1
+            kept.append(candidate)
+            if n_kept >= max_detections:
+                break
+    return kept
+
+
+def _merge_wbf_numpy(
+    ordered: list[dict[str, Any]],
+    iou_threshold: float,
+    ios_threshold: float,
+    max_detections: int,
+) -> list[dict[str, Any]]:
+    n = len(ordered)
+    boxes = _np.array([d["bbox_px"] for d in ordered], dtype=_np.float64)
+    confs = _np.array([float(d["confidence"]) for d in ordered], dtype=_np.float64)
+    weights = _np.maximum(1e-6, confs)
+    areas = _np.maximum(0.0, boxes[:, 2] - boxes[:, 0]) * _np.maximum(0.0, boxes[:, 3] - boxes[:, 1])
+
+    rep_boxes = _np.empty((n, 4), dtype=_np.float64)
+    rep_areas = _np.empty(n, dtype=_np.float64)
+    w_sums = _np.empty((n, 4), dtype=_np.float64)
+    w_totals = _np.empty(n, dtype=_np.float64)
+    cluster_tops: list[dict[str, Any]] = []
+    cluster_max_conf: list[float] = []
+    m = 0
+
+    for i, candidate in enumerate(ordered):
+        c_box = boxes[i]
+        cx1, cy1, cx2, cy2 = c_box
+        c_area = areas[i]
+        w = float(weights[i])
+        matched_idx: int | None = None
+
+        if m > 0:
+            rb = rep_boxes[:m]
+            mask = (rb[:, 2] > cx1) & (rb[:, 0] < cx2) & (rb[:, 3] > cy1) & (rb[:, 1] < cy2)
+            if _np.any(mask):
+                cand_indices = _np.flatnonzero(mask)
+                sub = rb[cand_indices]
+                sub_areas = rep_areas[:m][cand_indices]
+                iw = _np.maximum(0.0, _np.minimum(sub[:, 2], cx2) - _np.maximum(sub[:, 0], cx1))
+                ih = _np.maximum(0.0, _np.minimum(sub[:, 3], cy2) - _np.maximum(sub[:, 1], cy1))
+                inter = iw * ih
+                pos = inter > 0.0
+                if _np.any(pos):
+                    pos_indices = cand_indices[pos]
+                    inter_p = inter[pos]
+                    sub_a = sub_areas[pos]
+                    union = sub_a + c_area - inter_p
+                    iou = _np.where(union > 0.0, inter_p / union, 0.0)
+                    min_a = _np.minimum(sub_a, c_area)
+                    ios = _np.where(min_a > 0.0, inter_p / min_a, 0.0)
+                    valid = (iou >= iou_threshold) | (ios >= ios_threshold)
+                    if _np.any(valid):
+                        best_local = int(_np.argmax(_np.where(valid, iou, -1.0)))
+                        matched_idx = int(pos_indices[best_local])
+
+        if matched_idx is None:
+            rep_boxes[m] = c_box
+            rep_areas[m] = c_area
+            w_sums[m] = c_box * w
+            w_totals[m] = w
+            cluster_tops.append(candidate)
+            cluster_max_conf.append(float(confs[i]))
+            m += 1
+        else:
+            w_sums[matched_idx] += c_box * w
+            new_tot = w_totals[matched_idx] + w
+            w_totals[matched_idx] = new_tot
+            fused = w_sums[matched_idx] / new_tot
+            rep_boxes[matched_idx] = fused
+            rep_areas[matched_idx] = max(0.0, float(fused[2] - fused[0])) * max(0.0, float(fused[3] - fused[1]))
+            if float(confs[i]) > cluster_max_conf[matched_idx]:
+                cluster_max_conf[matched_idx] = float(confs[i])
+
+    merged: list[dict[str, Any]] = []
+    for idx in range(m):
+        top = dict(cluster_tops[idx])
+        fused_box = rep_boxes[idx]
+        top["bbox_px"] = [round(float(v), 4) if math.isfinite(float(v)) else float(v) for v in fused_box]
+        top["confidence"] = cluster_max_conf[idx]
         merged.append(top)
 
     merged.sort(key=lambda d: float(d["confidence"]), reverse=True)

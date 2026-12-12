@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import uuid
+from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, Mapping
 
 from moonsafe.geo import GeoConfig
 
 from .adapters import (
+    DefaultDetectorAdapter,
     DefaultLandingAdvisorAdapter,
     DetectorPort,
     GeoMapperPort,
@@ -26,6 +31,33 @@ from .schemas import (
 )
 from .storage import StorageBackend, StoredImage, utc_now_iso
 
+_DETECTION_CACHE_MAX_ENTRIES = 32
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _detector_cache_identity(detector: DetectorPort) -> tuple[str, int] | None:
+    if isinstance(detector, DefaultDetectorAdapter):
+        wp = getattr(detector, "_weights_path", None)
+        if wp is not None:
+            p = Path(wp)
+            mtime = p.stat().st_mtime_ns if p.is_file() else 0
+            return (f"default:{p.resolve()}", mtime)
+        return None
+    weights_name = getattr(detector, "_weights_name", None)
+    if isinstance(weights_name, str) and weights_name:
+        return (f"fallback:{weights_name}", 0)
+    return None
+
 
 def summarize_georeferencing(
     image_metadata: Mapping[str, Any],
@@ -34,8 +66,8 @@ def summarize_georeferencing(
     """Summarize coordinate frame and uncertainty state across detections."""
     meta_frame = image_metadata.get("coordinate_frame", "image_px")
     has_transform = meta_frame == "lunar_local_m" and image_metadata.get("image_to_lunar") is not None
-    uncertain_count = sum(1 for det in detections if det.get("position", {}).get("uncertain"))
-    lunar_count = sum(1 for det in detections if det.get("position", {}).get("frame") == "lunar_local_m")
+    uncertain_count = sum(1 for det in detections if (det.get("position") or {}).get("uncertain"))
+    lunar_count = sum(1 for det in detections if (det.get("position") or {}).get("frame") == "lunar_local_m")
     pixel_count = len(detections) - lunar_count
 
     if has_transform and uncertain_count == 0:
@@ -99,6 +131,8 @@ class JobRunner:
         self._futures: dict[str, Future[None]] = {}
         self._cancel_lock = threading.Lock()
         self._cancelled_jobs: set[str] = set()
+        self._detection_cache: OrderedDict[tuple[str, str, int, str], list[dict[str, Any]]] = OrderedDict()
+        self._cache_lock = threading.Lock()
 
     def _is_cancelled(self, job_id: str) -> bool:
         with self._cancel_lock:
@@ -184,8 +218,49 @@ class JobRunner:
             "screening_only": True,
         }
         self.store.create_job(job_record)
-        self._futures[job_id] = self._executor.submit(self._execute_job, job_id, memory_api_key)
+        future = self._executor.submit(self._execute_job, job_id, memory_api_key)
+        self._futures[job_id] = future
+        future.add_done_callback(lambda _f, jid=job_id: self._futures.pop(jid, None))
         return self.store.get_job(job_id)
+
+    def _run_or_get_cached_detections(
+        self,
+        image_path: Path,
+        metadata: Mapping[str, Any],
+        options: Mapping[str, Any] | None,
+    ) -> list[dict[str, Any]]:
+        det_identity = _detector_cache_identity(self.detector)
+        if det_identity is None:
+            return [
+                dict(d)
+                for d in self.detector.detect(image_path, metadata, options=options)
+            ]
+
+        img_hash = _file_sha256(image_path)
+        opts_key = json.dumps(dict(options or {}), sort_keys=True, separators=(",", ":"))
+        cache_key = (img_hash, det_identity[0], det_identity[1], opts_key)
+
+        with self._cache_lock:
+            cached = self._detection_cache.get(cache_key)
+            if cached is not None:
+                self._detection_cache.move_to_end(cache_key)
+                target_image_id = str(metadata["image_id"])
+                return [
+                    {
+                        **det,
+                        "image_id": target_image_id,
+                        "detection_id": f"{target_image_id}_det_{idx:04d}",
+                    }
+                    for idx, det in enumerate(cached, start=1)
+                ]
+
+        raw = [dict(d) for d in self.detector.detect(image_path, metadata, options=options)]
+        with self._cache_lock:
+            self._detection_cache[cache_key] = [dict(d) for d in raw]
+            self._detection_cache.move_to_end(cache_key)
+            while len(self._detection_cache) > _DETECTION_CACHE_MAX_ENTRIES:
+                self._detection_cache.popitem(last=False)
+        return raw
 
     def _run_landing_consensus(
         self,
@@ -243,12 +318,10 @@ class JobRunner:
         self.store.update_job(job_id, status="running", stage="detect", started_at=utc_now_iso())
 
         try:
-            raw_detections = list(
-                self.detector.detect(
-                    image.image_path,
-                    metadata,
-                    options=job.get("detection_options") or None,
-                )
+            raw_detections = self._run_or_get_cached_detections(
+                image.image_path,
+                metadata,
+                job.get("detection_options") or None,
             )
             if self._is_cancelled(job_id):
                 return

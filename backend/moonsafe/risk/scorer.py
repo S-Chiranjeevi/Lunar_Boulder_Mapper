@@ -237,6 +237,13 @@ def compute_risk_grid(
     min_y = min(p[1] for p in footprint)
     max_y = max(p[1] for p in footprint)
 
+    is_axis_aligned_footprint = grid_frame == "image_px"
+    if not is_axis_aligned_footprint:
+        mat = (image_metadata.get("image_to_lunar") or {}).get("matrix")
+        if isinstance(mat, (list, tuple)) and len(mat) == 3:
+            is_axis_aligned_footprint = abs(float(mat[0][1])) <= 1e-12 and abs(float(mat[1][0])) <= 1e-12
+    cell_area_units = step_x * step_y
+
     ix_range = grid_index_range(min_x, max_x, step_x)
     iy_range = grid_index_range(min_y, max_y, step_y)
 
@@ -288,7 +295,15 @@ def compute_risk_grid(
             x1 = (ix + 1) * step_x
             cell_id = f"cell_{ix}_{iy}"
 
-            geom_cov = cell_footprint_coverage(footprint, x0, y0, x1, y1)
+            if is_axis_aligned_footprint:
+                if x0 >= min_x and x1 <= max_x and y0 >= min_y and y1 <= max_y:
+                    geom_cov = 1.0
+                else:
+                    ox = min(x1, max_x) - max(x0, min_x)
+                    oy = min(y1, max_y) - max(y0, min_y)
+                    geom_cov = max(0.0, min(1.0, (ox * oy) / cell_area_units)) if (ox > 0.0 and oy > 0.0) else 0.0
+            else:
+                geom_cov = cell_footprint_coverage(footprint, x0, y0, x1, y1)
             if geom_cov <= 1e-9 and (ix, iy) not in cell_detections:
                 continue
 

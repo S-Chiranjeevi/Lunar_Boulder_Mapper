@@ -278,15 +278,9 @@ export async function uploadImage(
   signal?: AbortSignal,
 ): Promise<ImageUploadResponse> {
   const form = new FormData();
-  const safeFileBlob = new Blob([await payload.file.arrayBuffer()], {
-    type: payload.file.type || 'application/octet-stream',
-  });
-  form.append('file', safeFileBlob, payload.file.name);
+  form.append('file', payload.file, payload.file.name);
   if (payload.manifest) {
-    const safeManifestBlob = new Blob([await payload.manifest.arrayBuffer()], {
-      type: payload.manifest.type || 'application/json',
-    });
-    form.append('manifest', safeManifestBlob, payload.manifest.name);
+    form.append('manifest', payload.manifest, payload.manifest.name);
   }
   form.append('overwrite', String(payload.overwrite ?? true));
 
