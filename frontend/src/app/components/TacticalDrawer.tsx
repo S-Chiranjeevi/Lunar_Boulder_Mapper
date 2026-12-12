@@ -220,16 +220,16 @@ export function TacticalDrawer({
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:left-3 lg:bottom-4 z-30 lg:w-[460px] bg-[#0c1424]/96 backdrop-blur-md border border-slate-700/75 rounded-2xl lg:rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:left-3 lg:bottom-4 z-30 lg:w-[460px] bg-[#1b2b3a]/96 backdrop-blur-md border border-slate-700/75 rounded-2xl lg:rounded-xl shadow-2xl flex flex-col overflow-hidden">
       {/* Panel Header */}
-      <div className="px-4 py-4 lg:px-3.5 lg:py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#081020]/70">
+      <div className="px-4 py-4 lg:px-3.5 lg:py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#172532]/70">
         <div className="flex items-center gap-3.5 lg:gap-2.5 min-w-0">
-          <div className="w-11 h-11 lg:w-7 lg:h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-sky-400/50 shrink-0" />
+          <div className="w-11 h-11 lg:w-7 lg:h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-teal-400/50 shrink-0" />
           <div className="min-w-0">
             <div className="text-lg lg:text-xs font-semibold text-slate-100 truncate">{sceneTitle}</div>
             <div className="flex items-center gap-2 lg:gap-1.5 mt-0.5 font-mono text-xs lg:text-[9px]">
               <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-slate-800 text-slate-200 lg:text-slate-300">LRO NAC</span>
-              <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 uppercase">
+              <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-teal-500/15 border border-teal-400/35 text-teal-300 uppercase">
                 {selectedProfile}
               </span>
             </div>
@@ -248,7 +248,7 @@ export function TacticalDrawer({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav
           aria-label="Workbench navigation"
-          className="shrink-0 border-b border-slate-800/90 bg-[#070d19]/70 lg:flex lg:w-[148px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          className="shrink-0 border-b border-slate-800/90 bg-[#101923]/70 lg:flex lg:w-[148px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
         >
           <section className="border-b border-slate-800/80 p-2">
             <div className="mb-1.5 hidden px-1 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500 lg:block">
@@ -261,8 +261,8 @@ export function TacticalDrawer({
             >
               {(
                 [
-                  { id: 'overview', label: 'Overview', icon: Globe },
                   { id: 'input', label: 'Input scene', icon: Upload },
+                  { id: 'overview', label: 'Overview', icon: Globe },
                   { id: 'thresholds', label: 'Thresholds', icon: Activity },
                   { id: 'inspector', label: 'Inspector', icon: Layers },
                 ] as const
@@ -274,11 +274,11 @@ export function TacticalDrawer({
                   onClick={() => onChangeHudTab(tab.id)}
                   className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer lg:min-h-[54px] lg:flex-col lg:items-start lg:justify-center lg:gap-1.5 ${
                     hudTab === tab.id
-                      ? 'border-sky-400/45 bg-sky-500/12 text-sky-200 font-semibold'
-                      : 'border-slate-800/80 bg-[#0c1424]/60 text-slate-300 hover:border-slate-600 hover:text-white'
+                      ? 'border-teal-400/45 bg-teal-500/12 text-teal-200 font-semibold'
+                      : 'border-slate-800/80 bg-[#1b2b3a]/60 text-slate-300 hover:border-slate-600 hover:text-white'
                   }`}
                 >
-                  <tab.icon className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+                  <tab.icon className="h-5 w-5 shrink-0 text-teal-400" aria-hidden="true" />
                   <span>{tab.label}</span>
                 </button>
               ))}
@@ -305,11 +305,11 @@ export function TacticalDrawer({
                   onClick={() => onSelectViewMode(view.id)}
                   className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[10px] transition-colors cursor-pointer ${
                     viewMode === view.id
-                      ? 'border-sky-400/45 bg-sky-500/12 text-sky-200 font-semibold'
+                      ? 'border-teal-400/45 bg-teal-500/12 text-teal-200 font-semibold'
                       : 'border-transparent text-slate-300 hover:border-slate-700 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <view.icon className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+                  <view.icon className="h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
                   <span>{view.label}</span>
                 </button>
               ))}
@@ -378,7 +378,7 @@ export function TacticalDrawer({
               disabled={!results && !selectedImage}
               className="ms-btn-secondary min-h-10 w-full justify-center px-3 py-2 text-[11px] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Download className="h-3.5 w-3.5 text-sky-400" />
+              <Download className="h-3.5 w-3.5 text-teal-400" />
               <span>Export scene results (GeoJSON)</span>
             </button>
 
@@ -442,7 +442,7 @@ export function TacticalDrawer({
                         className={
                           csfd.clusteringLabel === 'CLUSTERED'
                             ? 'text-[#ff8b86]'
-                            : 'text-sky-300'
+                            : 'text-teal-300'
                         }
                       >
                         {csfd.clusteringIndex !== null
@@ -608,15 +608,15 @@ export function TacticalDrawer({
                 <button
                   type="button"
                   onClick={onOpenSearch}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700/70 bg-[#0b1322] px-2 text-xs lg:text-[10px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700/70 bg-[#223545] px-2 text-xs lg:text-[10px] text-slate-300 transition-colors hover:border-teal-400/50 hover:text-white"
                 >
-                  <Search className="h-3.5 w-3.5 text-sky-400" />
+                  <Search className="h-3.5 w-3.5 text-teal-400" />
                   <span>Find</span>
                 </button>
                 <button
                   type="button"
                   onClick={onRefreshWorkspace}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700/70 bg-[#0b1322] px-2 text-xs lg:text-[10px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700/70 bg-[#223545] px-2 text-xs lg:text-[10px] text-slate-300 transition-colors hover:border-teal-400/50 hover:text-white"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Sync</span>
@@ -648,9 +648,9 @@ export function TacticalDrawer({
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped) onChangePendingFile(dropped);
               }}
-              className="w-full rounded-2xl lg:rounded-xl border border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 py-4 px-5 lg:p-4 flex items-center lg:flex-col justify-center gap-3.5 lg:gap-1.5 text-left lg:text-center transition-colors cursor-pointer"
+              className="w-full rounded-2xl lg:rounded-xl border border-dashed border-slate-600/80 hover:border-teal-400/80 bg-[#172532]/70 py-4 px-5 lg:p-4 flex items-center lg:flex-col justify-center gap-3.5 lg:gap-1.5 text-left lg:text-center transition-colors cursor-pointer"
             >
-              <Upload className="w-7 h-7 lg:w-5 lg:h-5 text-sky-400 shrink-0" />
+              <Upload className="w-7 h-7 lg:w-5 lg:h-5 text-teal-400 shrink-0" />
               <div className="min-w-0">
                 <div className="text-lg lg:text-xs font-semibold lg:font-medium text-slate-100 truncate">
                   {pendingFile ? pendingFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
@@ -669,7 +669,7 @@ export function TacticalDrawer({
                 onClick={onOpenCamera}
                 className="w-full ms-btn-secondary text-xl lg:text-xs font-semibold lg:font-medium py-5 lg:py-2 justify-center rounded-2xl lg:rounded-lg"
               >
-                <Camera className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-sky-400" />
+                <Camera className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-teal-400" />
                 <span>Capture from Camera</span>
               </button>
             )}
@@ -678,15 +678,15 @@ export function TacticalDrawer({
               <button
                 type="button"
                 onClick={() => manifestInputRef.current?.click()}
-                className="inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1 py-4 px-2.5 rounded-2xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
+                className="inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1 py-4 px-2.5 rounded-2xl bg-[#172532]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
               >
-                <FileJson className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-sky-400 shrink-0" />
+                <FileJson className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-teal-400 shrink-0" />
                 <span className="truncate">{pendingManifest ? pendingManifest.name : 'Attach JSON'}</span>
               </button>
               <button
                 type="button"
                 onClick={onDownloadSampleManifest}
-                className="inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1 py-4 px-2.5 rounded-2xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
+                className="inline-flex items-center justify-center lg:justify-start gap-2 lg:gap-1 py-4 px-2.5 rounded-2xl bg-[#172532]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
               >
                 <Download className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
                 <span className="truncate">Sample JSON</span>
@@ -694,7 +694,7 @@ export function TacticalDrawer({
               <button
                 type="button"
                 onClick={onToggleGsdOverride}
-                className="inline-flex items-center justify-center lg:justify-start py-4 px-2.5 rounded-2xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer font-semibold lg:font-normal"
+                className="inline-flex items-center justify-center lg:justify-start py-4 px-2.5 rounded-2xl bg-[#172532]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer font-semibold lg:font-normal"
               >
                 + GSD
               </button>
@@ -831,7 +831,7 @@ export function TacticalDrawer({
             <div
               role="group"
               aria-label="Inspector sections"
-              className="grid grid-cols-3 gap-1 rounded-lg border border-slate-700/70 bg-[#070d19]/80 p-1 font-mono text-[9px]"
+              className="grid grid-cols-3 gap-1 rounded-lg border border-slate-700/70 bg-[#101923]/80 p-1 font-mono text-[9px]"
             >
               {(
                 [
@@ -847,7 +847,7 @@ export function TacticalDrawer({
                   onClick={() => onChangeInspectorSubTab(sub.id)}
                   className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 transition-colors cursor-pointer ${
                     inspectorSubTab === sub.id
-                      ? 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-400/45 font-semibold'
+                      ? 'bg-teal-500/20 text-teal-200 ring-1 ring-inset ring-teal-400/45 font-semibold'
                       : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
                   }`}
                 >
@@ -900,8 +900,8 @@ export function TacticalDrawer({
                       aria-pressed={splitCompare}
                       className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-[11px] transition-colors cursor-pointer ${
                         splitCompare
-                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                          : 'border-slate-700/80 bg-[#0b1322] text-slate-300 hover:border-sky-400/50 hover:text-white'
+                          ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
+                          : 'border-slate-700/80 bg-[#223545] text-slate-300 hover:border-teal-400/50 hover:text-white'
                       }`}
                     >
                       <Columns2 className="h-3.5 w-3.5" />
@@ -914,7 +914,7 @@ export function TacticalDrawer({
                       className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-2 py-2 text-[11px] transition-colors cursor-pointer ${
                         crossSectionMode
                           ? 'border-[#d83933]/70 bg-[#d83933]/20 text-[#ffb4b0]'
-                          : 'border-slate-700/80 bg-[#0b1322] text-slate-300 hover:border-sky-400/50 hover:text-white'
+                          : 'border-slate-700/80 bg-[#223545] text-slate-300 hover:border-teal-400/50 hover:text-white'
                       }`}
                     >
                       <Activity className="h-3.5 w-3.5" />
@@ -947,7 +947,7 @@ export function TacticalDrawer({
                       }}
                       className="text-left px-2.5 py-2 rounded-[4px] border border-white/10 bg-black/45 hover:border-[#d83933]/70 text-[11px] font-mono cursor-pointer flex justify-between"
                     >
-                      <span className="text-sky-300 truncate">{det.detection_id}</span>
+                      <span className="text-teal-300 truncate">{det.detection_id}</span>
                       <span className="text-slate-200">{(det.confidence * 100).toFixed(0)}%</span>
                     </button>
                   ))}
