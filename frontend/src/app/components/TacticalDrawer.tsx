@@ -1,0 +1,753 @@
+import { useRef } from 'react';
+import {
+  Camera,
+  ChevronRight,
+  Download,
+  FileJson,
+  Globe,
+  Layers,
+  Loader2,
+  MapPin,
+  Play,
+  RefreshCw,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  InspectionPanel,
+  LandingAdvisorPanel,
+  LayerControls,
+  ThresholdControlsPanel,
+  type DetectionWithGeo,
+  type LandingAdvisoryPayload,
+  type MapLayerState,
+  type RecommendedLandingZone,
+  type SelectedMapFeature,
+  type ThresholdRecalcPayload,
+} from '../../features/map';
+import { hasReliableGsd } from '../../features/map/missionTools';
+import type {
+  GeminiStatus,
+  ImageMetadata,
+  JobResultsResponse,
+  JobStatusResponse,
+  LandingAdvice,
+  LandingCandidate,
+  RiskClass,
+  RiskGrid,
+  ThresholdProfile,
+} from '../types/contracts';
+
+export type HudTab = 'overview' | 'input' | 'thresholds' | 'inspector';
+export type InspectorSubTab = 'landing' | 'layers' | 'boulders';
+
+interface TacticalDrawerProps {
+  hudTab: HudTab;
+  onChangeHudTab: (tab: HudTab) => void;
+  inspectorSubTab: InspectorSubTab;
+  onChangeInspectorSubTab: (sub: InspectorSubTab) => void;
+  onCollapse: () => void;
+  onOpen2DMap: () => void;
+  onOpenOrbit: () => void;
+
+  sceneTitle: string;
+  sceneProduct: string;
+  gsdDisplay: string;
+  selectedProfile: ThresholdProfile;
+  images: ImageMetadata[];
+  selectedImage: ImageMetadata | null;
+  selectedImageId: string | null;
+  activeRegionId: string;
+  activeRegionDescription: string;
+  sampleRegions: Array<{ id: string; name: string; tag: string }>;
+  onSelectScene: (id: string) => void;
+  onRefreshWorkspace: () => void;
+
+  jobIsRunning: boolean;
+  activeJob: JobStatusResponse | null;
+  scanElapsedSec: number;
+  jobError: string | null;
+  results: JobResultsResponse | null;
+  onRunCollectiveScan: () => void;
+  onCancelScan: () => void;
+
+  activeGrid: RiskGrid | null;
+  activeAdvice: LandingAdvice | null;
+  detections: DetectionWithGeo[];
+  filteredDetections: DetectionWithGeo[];
+  safeTerrainPct: number | null;
+  classCounts: Record<RiskClass, number> | null;
+  recommendedZones: RecommendedLandingZone[];
+  onLocateLandingZone: (zone: RecommendedLandingZone) => void;
+
+  pendingFile: File | null;
+  pendingManifest: File | null;
+  onChangePendingFile: (file: File | null) => void;
+  onOpenCamera?: () => void;
+  onSelectManifestFile: (file: File | null) => void;
+  showGsdOverride: boolean;
+  onToggleGsdOverride: () => void;
+  gsdInput: string;
+  coverageInput: 'valid' | 'partial' | 'missing';
+  onChangeGsdInput: (val: string) => void;
+  onChangeCoverageInput: (cov: 'valid' | 'partial' | 'missing') => void;
+  storedManifestSourceName: string;
+  onResetManifestTemplate: () => void;
+  isUploading: boolean;
+  uploadError: string | null;
+  onUploadRaster: () => void;
+  onDownloadSampleManifest: () => void;
+
+  isUpdatingThresholds: boolean;
+  thresholdError: string | null;
+  thresholdSuccess: boolean;
+  onApplyThresholds: (payload: ThresholdRecalcPayload) => void;
+
+  geminiStatus: GeminiStatus | null;
+  selectedCandidateId: string | null;
+  isRunningLandingAi: boolean;
+  landingAiError: string | null;
+  onRunLandingConsensus: (payload: LandingAdvisoryPayload) => void;
+  onSelectCandidate: (cand: LandingCandidate) => void;
+
+  layers: MapLayerState;
+  onChangeLayers: (next: MapLayerState) => void;
+  traverseMode: boolean;
+  onToggleTraverse: () => void;
+
+  selectedFeature: SelectedMapFeature;
+  onSelectFeature: (feature: SelectedMapFeature) => void;
+  onHoverDetection: (id: string | null) => void;
+}
+
+export function TacticalDrawer({
+  hudTab,
+  onChangeHudTab,
+  inspectorSubTab,
+  onChangeInspectorSubTab,
+  onCollapse,
+  onOpen2DMap,
+  onOpenOrbit,
+  sceneTitle,
+  sceneProduct,
+  gsdDisplay,
+  selectedProfile,
+  images,
+  selectedImage,
+  selectedImageId,
+  activeRegionId,
+  activeRegionDescription,
+  sampleRegions,
+  onSelectScene,
+  onRefreshWorkspace,
+  jobIsRunning,
+  activeJob,
+  scanElapsedSec,
+  jobError,
+  results,
+  onRunCollectiveScan,
+  onCancelScan,
+  activeGrid,
+  activeAdvice,
+  detections,
+  filteredDetections,
+  safeTerrainPct,
+  classCounts,
+  recommendedZones,
+  onLocateLandingZone,
+  pendingFile,
+  pendingManifest,
+  onChangePendingFile,
+  onOpenCamera,
+  onSelectManifestFile,
+  showGsdOverride,
+  onToggleGsdOverride,
+  gsdInput,
+  coverageInput,
+  onChangeGsdInput,
+  onChangeCoverageInput,
+  storedManifestSourceName,
+  onResetManifestTemplate,
+  isUploading,
+  uploadError,
+  onUploadRaster,
+  onDownloadSampleManifest,
+  isUpdatingThresholds,
+  thresholdError,
+  thresholdSuccess,
+  onApplyThresholds,
+  geminiStatus,
+  selectedCandidateId,
+  isRunningLandingAi,
+  landingAiError,
+  onRunLandingConsensus,
+  onSelectCandidate,
+  layers,
+  onChangeLayers,
+  traverseMode,
+  onToggleTraverse,
+  selectedFeature,
+  onSelectFeature,
+  onHoverDetection,
+}: TacticalDrawerProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const manifestInputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <aside className="absolute top-3 right-3 bottom-4 z-20 w-[348px] max-w-[calc(100vw-24px)] bg-[#111317]/95 backdrop-blur-md border border-white/[0.14] rounded-[6px] shadow-2xl flex flex-col overflow-hidden">
+      {/* Panel Header */}
+      <div className="px-3.5 py-2.5 border-b border-white/[0.12] flex items-center justify-between gap-2 bg-black/30">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-[#d83933]/60 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-100 truncate">{sceneTitle}</div>
+            <div className="flex items-center gap-1 mt-0.5 font-mono text-[9.5px]">
+              <span className="px-1 rounded bg-white/10 text-slate-300">LRO NAC</span>
+              <span className="px-1 rounded bg-[#d83933]/20 border border-[#d83933]/40 text-[#ff938e] uppercase">
+                {selectedProfile}
+              </span>
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onCollapse}
+          className="font-mono text-[10px] text-slate-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer"
+        >
+          <span>HIDE</span>
+          <ChevronRight className="w-3 h-3" />
+        </button>
+      </div>
+
+      {/* 4 HUD Tabs */}
+      <div className="grid grid-cols-4 border-b border-white/[0.12] bg-black/40 font-mono text-[10px]">
+        {(
+          [
+            { id: 'overview', label: 'OVERVIEW' },
+            { id: 'input', label: 'INPUT' },
+            { id: 'thresholds', label: 'THRESHOLDS' },
+            { id: 'inspector', label: 'INSPECTOR' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onChangeHudTab(tab.id)}
+            className={`py-2.5 border-b-2 transition-colors cursor-pointer ${
+              hudTab === tab.id
+                ? 'border-[#d83933] text-white font-semibold bg-[#d83933]/10'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab Content */}
+      <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-3 text-xs select-text">
+        {/* OVERVIEW TAB */}
+        {hudTab === 'overview' && (
+          <>
+            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 text-[11px] font-mono tabular-nums">
+              <dt className="text-slate-500">SCENE ID</dt>
+              <dd className="text-right text-slate-200 truncate">{sceneProduct}</dd>
+              <dt className="text-slate-500">PRODUCT</dt>
+              <dd className="text-right text-slate-200 truncate">{sceneTitle}</dd>
+              <dt className="text-slate-500">DIMENSIONS</dt>
+              <dd className="text-right text-slate-200">
+                {selectedImage
+                  ? `${selectedImage.width_px} × ${selectedImage.height_px} px`
+                  : '800 × 600 px'}
+              </dd>
+              <dt className="text-slate-500">RESOLUTION</dt>
+              <dd className="text-right text-slate-200">{gsdDisplay} m/px</dd>
+              <dt className="text-slate-500">COVERAGE</dt>
+              <dd className="text-right text-emerald-400 uppercase">
+                {selectedImage?.coverage ?? 'VALID'}
+              </dd>
+              <dt className="text-slate-500">COORD FRAME</dt>
+              <dd className="text-right text-slate-200">
+                {selectedImage?.coordinate_frame ?? 'image_px'}
+              </dd>
+              <dt className="text-slate-500">BOULDERS</dt>
+              <dd className="text-right text-white font-semibold">
+                {results ? filteredDetections.length : 0}
+              </dd>
+              <dt className="text-slate-500">SAFE TERRAIN</dt>
+              <dd
+                className={`text-right font-semibold ${
+                  safeTerrainPct !== null && safeTerrainPct < 50
+                    ? 'text-[#ff8b86]'
+                    : 'text-emerald-400'
+                }`}
+              >
+                {safeTerrainPct !== null ? `${safeTerrainPct.toFixed(1)}%` : '--%'}
+              </dd>
+              {activeAdvice && (
+                <>
+                  <dt className="text-slate-500">GEMINI + ML</dt>
+                  <dd className="text-right text-emerald-300 font-semibold">
+                    {activeAdvice.joint_winner_id ?? 'N/A'} (
+                    {activeAdvice.consensus_status.replace('_', ' ')})
+                  </dd>
+                </>
+              )}
+            </dl>
+
+            <p className="text-[11px] text-slate-400 leading-relaxed border-t border-white/10 pt-2.5">
+              {activeRegionDescription}
+            </p>
+
+            {/* Autonomous Safe-Landing Zone Recommender Quick-Jump Cards */}
+            {recommendedZones.length > 0 && (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <span className="font-mono text-[10px] text-emerald-300 uppercase tracking-[0.12em]">
+                  Safer 3×3 Landing Zones
+                </span>
+                <div className="flex flex-col gap-1.5">
+                  {recommendedZones.map((zone) => (
+                    <button
+                      key={zone.id}
+                      type="button"
+                      onClick={() => onLocateLandingZone(zone)}
+                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] bg-black/50 border border-white/15 hover:border-emerald-400/70 text-left text-[11px] transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="font-mono font-bold text-white">{zone.id}</span>
+                        <span className="text-emerald-300 font-mono">
+                          {zone.clearPct.toFixed(0)}% clear
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                        {zone.nearestBoulderDistM !== null
+                          ? `${zone.nearestBoulderDistM.toFixed(1)}m rock`
+                          : 'No rocks'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Lunar Sample / Loaded Regions List */}
+            <div className="flex flex-col gap-1.5">
+              <div className="font-mono text-[10px] tracking-wider text-slate-500 uppercase">
+                {images.length > 0 ? 'Loaded Scenes' : 'Lunar Sample Regions'}
+              </div>
+              {(images.length > 0 ? images.slice(0, 4) : sampleRegions).map((item) => {
+                const isImg = 'image_id' in item;
+                const id = isImg ? item.image_id : item.id;
+                const label = isImg ? item.source_image_id : item.name;
+                const tag = isImg ? `${item.width_px}×${item.height_px}` : item.tag;
+                const active = isImg ? selectedImageId === id : activeRegionId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectScene(id)}
+                    className={`px-2.5 py-2 rounded-[4px] border flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#d83933]/15 border-[#d83933]/70 text-white'
+                        : 'bg-black/45 border-white/10 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[11px] truncate">
+                      <Sparkles className="w-3 h-3 text-[#d83933] shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </span>
+                    <span className="font-mono text-[9.5px] text-slate-400 shrink-0">{tag}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Live Job / Collective Status */}
+            {jobError && (
+              <div className="rounded border border-[#d83933]/50 bg-[#2a1211] px-2.5 py-2 text-[11px] text-[#ffb4b0]">
+                {jobError}
+              </div>
+            )}
+
+            {activeAdvice && (
+              <div className="ms-well p-2.5 border-white/20 flex flex-col gap-1.5 text-[11px]">
+                <div className="flex justify-between font-mono text-[10px] text-emerald-300">
+                  <span>COLLECTIVE PICK: {activeAdvice.joint_winner_id}</span>
+                  <span>{activeAdvice.gemini_model}</span>
+                </div>
+                <div className="text-slate-300 leading-snug">
+                  {activeAdvice.scene_terrain_summary}
+                </div>
+              </div>
+            )}
+
+            {!activeAdvice && results?.landing_advice_error && (
+              <div className="rounded border border-amber-500/35 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200">
+                ML scan completed ({detections.length} boulders). Gemini note:{' '}
+                {results.landing_advice_error.message}
+              </div>
+            )}
+
+            {jobIsRunning && scanElapsedSec >= 15 && (
+              <div className="px-2.5 py-2 rounded-[4px] border border-[#d83933]/40 bg-[#d83933]/10 text-[11px] text-slate-200 leading-snug">
+                {activeJob?.status === 'queued'
+                  ? `Waiting in queue (${scanElapsedSec}s — Render may be waking from sleep or finishing an earlier CPU scan).`
+                  : `Running ${activeJob?.stage ?? 'scan'} (${scanElapsedSec}s) on backend CPU…`}
+              </div>
+            )}
+
+            {/* Primary Action Row */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              {jobIsRunning ? (
+                <div className="flex items-center gap-1.5">
+                  <div className="ms-btn-primary text-xs py-2 flex-1 opacity-90 cursor-wait">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>
+                      {activeJob?.stage ?? 'queued'}
+                      {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onCancelScan}
+                    title="Cancel scan"
+                    className="ms-btn-secondary px-2.5 py-2 text-xs text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRunCollectiveScan}
+                  className="ms-btn-primary text-xs py-2"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>RUN SCREEN</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpen2DMap}
+                className="ms-btn-secondary text-xs py-2 font-mono"
+              >
+                <Layers className="w-3.5 h-3.5 text-[#d83933]" />
+                <span>2D ANALYZE</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenOrbit}
+              className="ms-btn-secondary w-full text-xs py-2 font-mono text-slate-300"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#d83933]" />
+              <span>RETURN TO LUNAR ORBIT</span>
+            </button>
+          </>
+        )}
+
+        {/* INPUT TAB */}
+        {hudTab === 'input' && (
+          <>
+            <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+              <span>ORBITER RASTER UPLOAD</span>
+              <button
+                type="button"
+                onClick={onRefreshWorkspace}
+                className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>SYNC</span>
+              </button>
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.tif,.tiff"
+              className="hidden"
+              onChange={(e) => onChangePendingFile(e.target.files?.[0] ?? null)}
+            />
+            <input
+              ref={manifestInputRef}
+              type="file"
+              accept=".json"
+              className="hidden"
+              onChange={(e) => onSelectManifestFile(e.target.files?.[0] ?? null)}
+            />
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dropped = e.dataTransfer.files?.[0];
+                if (dropped) onChangePendingFile(dropped);
+              }}
+              className="w-full rounded-[4px] border border-dashed border-white/20 hover:border-[#d83933]/80 bg-black/50 p-5 flex flex-col items-center gap-1.5 text-center transition-colors cursor-pointer"
+            >
+              <Upload className="w-5 h-5 text-[#d83933]" />
+              <span className="text-xs font-medium text-slate-200">
+                {pendingFile ? pendingFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
+              </span>
+              <span className="text-[10.5px] text-slate-500">
+                {pendingFile
+                  ? `${(pendingFile.size / 1024).toFixed(0)} KB ready to upload`
+                  : 'Click to browse orbiter raster'}
+              </span>
+            </button>
+
+            {onOpenCamera && (
+              <button
+                type="button"
+                onClick={onOpenCamera}
+                className="w-full ms-btn-secondary text-xs py-2 justify-center"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#d83933]" />
+                <span>Capture from Camera</span>
+              </button>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <button
+                type="button"
+                onClick={() => manifestInputRef.current?.click()}
+                className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+              >
+                <FileJson className="w-3 h-3 text-[#d83933]" />
+                <span>{pendingManifest ? pendingManifest.name : 'Attach JSON'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDownloadSampleManifest}
+                className="inline-flex items-center gap-1 hover:text-white cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                <span>Sample JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleGsdOverride}
+                className="hover:text-white cursor-pointer"
+              >
+                + GSD
+              </button>
+            </div>
+
+            {showGsdOverride && (
+              <div className="ms-well p-2.5 grid grid-cols-2 gap-2 text-[11px]">
+                <label className="flex flex-col gap-1 text-slate-400">
+                  <span>GSD (m/px)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={gsdInput}
+                    onChange={(e) => onChangeGsdInput(e.target.value)}
+                    className="ms-input py-1 px-2 text-xs font-mono"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-slate-400">
+                  <span>Coverage</span>
+                  <select
+                    value={coverageInput}
+                    onChange={(e) =>
+                      onChangeCoverageInput(e.target.value as 'valid' | 'partial' | 'missing')
+                    }
+                    className="ms-input py-1 px-2 text-xs font-mono"
+                  >
+                    <option value="valid">valid</option>
+                    <option value="partial">partial</option>
+                    <option value="missing">missing</option>
+                  </select>
+                </label>
+              </div>
+            )}
+
+            <div className="rounded border border-emerald-500/30 bg-emerald-950/20 px-2.5 py-1.5 text-[10.5px] font-mono text-emerald-300 flex items-center justify-between gap-2">
+              <span className="truncate">
+                Auto-manifest: {storedManifestSourceName} ({gsdInput} m/px · {coverageInput})
+              </span>
+              <button
+                type="button"
+                onClick={onResetManifestTemplate}
+                className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+              >
+                Reset
+              </button>
+            </div>
+
+            {uploadError && (
+              <div className="rounded border border-[#d83933]/50 bg-[#2a1211] px-2.5 py-1.5 text-[11px] text-[#ffb4b0]">
+                {uploadError}
+              </div>
+            )}
+
+            <label className="flex flex-col gap-1 font-mono text-[10px] text-slate-400">
+              <span>LOADED SCENES ({images.length})</span>
+              <select
+                value={selectedImageId ?? ''}
+                onChange={(e) => onSelectScene(e.target.value)}
+                className="ms-input py-1.5 px-2 text-xs font-mono"
+              >
+                {images.length === 0 && <option value="">No scenes uploaded yet</option>}
+                {images.map((img) => (
+                  <option key={img.image_id} value={img.image_id}>
+                    {img.source_image_id} ({img.width_px}×{img.height_px} px)
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onUploadRaster}
+                disabled={!pendingFile || isUploading}
+                className="ms-btn-secondary text-xs py-2"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isUploading ? 'Uploading…' : 'Upload Raster'}</span>
+              </button>
+              {jobIsRunning ? (
+                <div className="flex items-center gap-1.5">
+                  <div className="ms-btn-primary text-xs py-2 flex-1 opacity-90 cursor-wait">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>
+                      {activeJob?.stage ?? 'queued'}
+                      {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onCancelScan}
+                    title="Cancel scan"
+                    className="ms-btn-secondary px-2.5 py-2 text-xs text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRunCollectiveScan}
+                  disabled={!selectedImage}
+                  className="ms-btn-primary text-xs py-2"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Run Screening</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* THRESHOLDS TAB */}
+        {hudTab === 'thresholds' && (
+          <ThresholdControlsPanel
+            disabled={!results}
+            isUpdating={isUpdatingThresholds}
+            activeProfile={activeGrid?.threshold_profile ?? selectedProfile}
+            currentThresholds={results?.thresholds}
+            updateError={thresholdError}
+            updateSuccess={thresholdSuccess}
+            confidenceCutoff={layers.minDetectionConfidence}
+            onConfidenceCutoffChange={(nextConf) =>
+              onChangeLayers({ ...layers, minDetectionConfidence: nextConf })
+            }
+            onApply={onApplyThresholds}
+          />
+        )}
+
+        {/* INSPECTOR TAB */}
+        {hudTab === 'inspector' && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-3 gap-1 rounded-[4px] bg-black/50 border border-white/10 p-0.5 font-mono text-[10px]">
+              {(
+                [
+                  { id: 'landing', label: 'ML + GEMINI' },
+                  { id: 'layers', label: 'LAYERS' },
+                  { id: 'boulders', label: `ROCKS (${filteredDetections.length})` },
+                ] as const
+              ).map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => onChangeInspectorSubTab(sub.id)}
+                  className={`py-1.5 rounded-[3px] cursor-pointer ${
+                    inspectorSubTab === sub.id
+                      ? 'bg-[#d83933] text-white font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+
+            {inspectorSubTab === 'landing' && (
+              <LandingAdvisorPanel
+                disabled={!results}
+                gsdKnown={selectedImage ? hasReliableGsd(selectedImage) : false}
+                defaultPadDiameter={selectedImage && hasReliableGsd(selectedImage) ? 25 : 96}
+                geminiStatus={geminiStatus}
+                advice={activeAdvice}
+                selectedCandidateId={selectedCandidateId}
+                isLoading={isRunningLandingAi}
+                error={landingAiError ?? results?.landing_advice_error?.message ?? null}
+                onRunConsensus={onRunLandingConsensus}
+                onSelectCandidate={onSelectCandidate}
+              />
+            )}
+
+            {inspectorSubTab === 'layers' && (
+              <LayerControls
+                layers={layers}
+                detectionCount={detections.length}
+                cellCount={activeGrid?.cells.length ?? 0}
+                landingCandidateCount={activeAdvice?.candidates.length ?? 0}
+                classCounts={classCounts}
+                traverseActive={traverseMode}
+                onToggleTraverse={onToggleTraverse}
+                onChange={onChangeLayers}
+              />
+            )}
+
+            {inspectorSubTab === 'boulders' && (
+              <>
+                <InspectionPanel
+                  selected={selectedFeature}
+                  onClear={() => onSelectFeature(null)}
+                  activeProfile={selectedProfile}
+                  riskGrid={activeGrid}
+                  imageMetadata={selectedImage}
+                />
+                <div className="flex flex-col gap-1.5 max-h-72 overflow-y-auto">
+                  {filteredDetections.slice(0, 120).map((det) => (
+                    <button
+                      key={det.detection_id}
+                      type="button"
+                      onMouseEnter={() => onHoverDetection(det.detection_id)}
+                      onMouseLeave={() => onHoverDetection(null)}
+                      onClick={() => {
+                        onSelectFeature({ kind: 'detection', detection: det });
+                        onOpen2DMap();
+                      }}
+                      className="text-left px-2.5 py-2 rounded-[4px] border border-white/10 bg-black/45 hover:border-[#d83933]/70 text-[11px] font-mono cursor-pointer flex justify-between"
+                    >
+                      <span className="text-sky-300 truncate">{det.detection_id}</span>
+                      <span className="text-slate-200">{(det.confidence * 100).toFixed(0)}%</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
