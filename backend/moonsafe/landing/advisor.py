@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..dotenv import read_project_dotenv
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -622,11 +622,8 @@ def _default_http_post_json(
 
 
 _FALLBACK_GEMINI_MODELS = (
-    "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-3.8-flash",
 )
 
 
@@ -638,7 +635,7 @@ class GeminiLandingClient:
         *,
         api_key: str | None = None,
         model: str | None = None,
-        timeout_s: float = 30.0,
+        timeout_s: float = 15.0,
         transport: TransportFn | None = None,
     ) -> None:
         self._explicit_key = api_key

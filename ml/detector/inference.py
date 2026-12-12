@@ -337,6 +337,15 @@ class BoulderDetector:
         ]
 
 
+def warmup_model(weights_path: str | Path) -> bool:
+    """Pre-load YOLO weights into ``_MODEL_CACHE`` so the first scan is fast."""
+    path = Path(weights_path)
+    if not path.is_file():
+        return False
+    _UltralyticsTilePredictor(path)._load()
+    return True
+
+
 def detect_boulders(
     image_path: str | Path,
     *,
