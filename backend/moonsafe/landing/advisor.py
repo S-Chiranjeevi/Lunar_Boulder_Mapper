@@ -20,6 +20,7 @@ from typing import Any, Callable, Mapping, Sequence
 from ..dotenv import read_project_dotenv
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_LANDING_ADVISOR_TIMEOUT_S = 60.0
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -635,7 +636,7 @@ class GeminiLandingClient:
         *,
         api_key: str | None = None,
         model: str | None = None,
-        timeout_s: float = 15.0,
+        timeout_s: float = DEFAULT_LANDING_ADVISOR_TIMEOUT_S,
         transport: TransportFn | None = None,
     ) -> None:
         self._explicit_key = api_key
