@@ -1,6 +1,7 @@
 """Joint ML + Gemini multimodal landing-zone screening advisor for MoonSafe."""
 
 from .advisor import (
+    AdaptionThresholdClient,
     DEFAULT_GEMINI_MODEL,
     GeminiAdvisorError,
     GeminiLandingClient,
@@ -14,6 +15,7 @@ from .advisor import (
 )
 
 __all__ = [
+    "AdaptionThresholdClient",
     "DEFAULT_GEMINI_MODEL",
     "GeminiAdvisorError",
     "GeminiLandingClient",

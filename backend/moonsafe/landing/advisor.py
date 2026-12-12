@@ -23,6 +23,8 @@ from ..dotenv import read_project_dotenv
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+DEFAULT_ADAPTION_MODEL = "deepseek-v4-flash"
+_ADAPTION_API_BASE = "https://api.prod.adaptionlabs.ai/api/v1"
 
 
 class GeminiNotConfiguredError(RuntimeError):
@@ -86,13 +88,39 @@ def resolve_gemini_model(override_model: str | None = None) -> str:
     return DEFAULT_GEMINI_MODEL
 
 
+def resolve_adaption_api_key(override_key: str | None = None) -> str | None:
+    """Resolve Adaption Labs API key from override, environment, or ``.env``."""
+    dotenv_vars = read_project_dotenv()
+    for raw in (override_key, os.environ.get("ADAPTION_API_KEY"), dotenv_vars.get("ADAPTION_API_KEY")):
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return None
+
+
+def resolve_adaption_model(override_model: str | None = None) -> str:
+    """Resolve Adaption model identifier from override, env, ``.env``, or default."""
+    dotenv_vars = read_project_dotenv()
+    for raw in (
+        override_model,
+        os.environ.get("ADAPTION_MODEL"),
+        dotenv_vars.get("ADAPTION_MODEL"),
+        DEFAULT_ADAPTION_MODEL,
+    ):
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return DEFAULT_ADAPTION_MODEL
+
+
 def gemini_status_summary() -> dict[str, Any]:
     """Return safe configuration status without revealing secrets."""
     keys = resolve_gemini_api_keys()
+    adaption_key = resolve_adaption_api_key()
     return {
-        "configured": len(keys) > 0,
+        "configured": len(keys) > 0 or adaption_key is not None,
         "configured_key_count": len(keys),
         "default_model": resolve_gemini_model(),
+        "adaption_configured": adaption_key is not None,
+        "adaption_model": resolve_adaption_model(),
         "byok_supported": True,
         "screening_only": True,
     }
@@ -836,6 +864,84 @@ class GeminiLandingClient:
         return self._post_structured(payload, required_list_key=None)
 
 
+def _strip_json_fences(raw_text: str) -> dict[str, Any]:
+    combined = raw_text.strip()
+    if combined.startswith("```"):
+        combined = combined.strip("`")
+        if combined.lower().startswith("json"):
+            combined = combined[4:].strip()
+    try:
+        parsed = json.loads(combined)
+    except json.JSONDecodeError as exc:
+        raise GeminiAdvisorError(f"Model output was not valid JSON: {exc}") from exc
+    if not isinstance(parsed, Mapping):
+        raise GeminiAdvisorError("Model output JSON must be an object.")
+    return dict(parsed)
+
+
+class AdaptionThresholdClient:
+    """Adaption Labs OpenAI-compatible chat client for MoonSafe threshold recommendations."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        model: str | None = None,
+        timeout_s: float = 20.0,
+        transport: TransportFn | None = None,
+    ) -> None:
+        self._explicit_key = api_key
+        self._model = resolve_adaption_model(model)
+        self._timeout_s = timeout_s
+        self._transport = transport or _default_http_post_json
+
+    @property
+    def model(self) -> str:
+        return f"adaption/{self._model}"
+
+    def recommend_vehicle_thresholds(
+        self,
+        vehicle_query: str,
+        *,
+        history: Sequence[Mapping[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        api_key = resolve_adaption_api_key(self._explicit_key)
+        if not api_key:
+            raise GeminiNotConfiguredError("ADAPTION_API_KEY is not configured.")
+
+        prompt = _build_threshold_advisor_prompt(vehicle_query, history=history)
+        payload = {
+            "model": self._model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "Return strict JSON only matching the requested schema, with no markdown fences.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.15,
+            "max_tokens": 1200,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        }
+        raw = self._transport(
+            f"{_ADAPTION_API_BASE}/chat/completions",
+            payload,
+            headers,
+            self._timeout_s,
+        )
+        choices = raw.get("choices")
+        if not isinstance(choices, Sequence) or not choices:
+            raise GeminiAdvisorError("Adaption response did not include any choices.")
+        message = choices[0].get("message") if isinstance(choices[0], Mapping) else None
+        content = message.get("content") if isinstance(message, Mapping) else None
+        if not isinstance(content, str) or not content.strip():
+            raise GeminiAdvisorError("Adaption response choice had empty content.")
+        return _strip_json_fences(content)
+
+
 def _parse_gemini_structured_response(
     raw: Mapping[str, Any],
     *,
@@ -1169,8 +1275,28 @@ def recommend_thresholds_for_vehicle(
                 "recommended_thresholds": dict(cached["recommended_thresholds"]),
             }
 
-    client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
-    raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+    adaption_key = resolve_adaption_api_key()
+    use_adaption_primary = (
+        gemini_client is None
+        and not gemini_api_key
+        and not gemini_model
+        and not resolve_gemini_api_keys()
+        and adaption_key is not None
+    )
+
+    if use_adaption_primary:
+        client: Any = AdaptionThresholdClient(api_key=adaption_key)
+        raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+    else:
+        client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
+        try:
+            raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+        except (GeminiNotConfiguredError, GeminiAdvisorError):
+            if gemini_client is None and not gemini_api_key and adaption_key is not None:
+                client = AdaptionThresholdClient(api_key=adaption_key)
+                raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+            else:
+                raise
 
     vehicle_type = str(raw.get("vehicle_type", "lander")).strip().lower()
     if vehicle_type not in {"lander", "rover"}:
