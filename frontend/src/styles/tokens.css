@@ -1,30 +1,30 @@
 :root {
   color-scheme: dark;
-  --ms-bg-canvas: #000000;
-  --ms-bg-surface: rgba(17, 19, 23, 0.94);
-  --ms-bg-elevated: rgba(17, 19, 23, 0.96);
-  --ms-bg-well: rgba(20, 22, 27, 0.9);
-  --ms-bg-hover: rgba(34, 38, 46, 0.92);
+  --ms-bg-canvas: #070d19;
+  --ms-bg-surface: rgba(12, 20, 36, 0.90);
+  --ms-bg-elevated: rgba(15, 25, 45, 0.95);
+  --ms-bg-well: rgba(16, 27, 48, 0.78);
+  --ms-bg-hover: rgba(30, 46, 78, 0.90);
 
-  --ms-border-subtle: rgba(255, 255, 255, 0.14);
-  --ms-border-strong: rgba(255, 255, 255, 0.24);
-  --ms-border-focus: rgba(216, 57, 51, 0.72);
+  --ms-border-subtle: rgba(148, 163, 184, 0.16);
+  --ms-border-strong: rgba(56, 189, 248, 0.30);
+  --ms-border-focus: rgba(56, 189, 248, 0.75);
 
   --ms-text-primary: #f1f5f9;
   --ms-text-secondary: #94a3b8;
   --ms-text-muted: #64748b;
 
-  --ms-accent: #d83933;
-  --ms-accent-hover: #e24741;
-  --ms-accent-soft: rgba(216, 57, 51, 0.2);
+  --ms-accent: #38bdf8;
+  --ms-accent-hover: #7dd3fc;
+  --ms-accent-soft: rgba(56, 189, 248, 0.16);
 
   /* Cartographic vector overlay & risk semantics */
-  --ms-reticle: #d83933;
+  --ms-reticle: #38bdf8;
   --ms-safe: #10b981;
   --ms-caution: #f59e0b;
-  --ms-unsafe: #d83933;
+  --ms-unsafe: #ef4444;
   --ms-uncertain: #8b5cf6;
 
-  --ms-font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --ms-font-mono: "IBM Plex Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ms-font-sans: "Geist", "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --ms-font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

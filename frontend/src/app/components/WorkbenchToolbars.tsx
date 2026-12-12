@@ -54,18 +54,18 @@ export function TelemetrySceneBar({
     <div
       className={
         isMobile
-          ? 'bg-[#111317]/95 backdrop-blur-md rounded-[6px] px-2.5 py-2 border border-white/15 flex flex-col gap-2 w-full shadow-lg'
-          : 'bg-[#111317]/95 backdrop-blur-md rounded-[6px] px-3 py-1.5 border border-white/15 flex items-center gap-3 shadow-lg'
+          ? 'bg-[#0c1424]/92 backdrop-blur-md rounded-xl px-2.5 py-2 border border-slate-700/70 flex flex-col gap-1.5 w-full shadow-lg'
+          : 'bg-[#0c1424]/92 backdrop-blur-md rounded-xl px-3 py-1.5 border border-slate-700/70 flex items-center gap-3 shadow-lg'
       }
     >
       <div className="flex items-center justify-between gap-2 min-w-0">
         <div
           className={`flex items-center gap-2 min-w-0 ${
-            isMobile ? '' : 'pr-2 border-r border-white/15'
+            isMobile ? '' : 'pr-2 border-r border-slate-700/70'
           }`}
         >
-          <span className="w-12 h-12 lg:w-6 lg:h-6 rounded-full border border-[#d83933]/60 bg-[#d83933]/15 flex items-center justify-center shrink-0">
-            <Crosshair className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
+          <span className="w-7 h-7 lg:w-6 lg:h-6 rounded-lg border border-sky-400/40 bg-sky-500/15 flex items-center justify-center shrink-0">
+            <Crosshair className="w-3.5 h-3.5 text-sky-400" />
           </span>
           <div className="leading-tight min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100 min-w-0">
@@ -74,10 +74,10 @@ export function TelemetrySceneBar({
               >
                 {sceneTitle}
               </span>
-              <span className="font-mono text-[9px] px-1 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
+              <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">
                 LRO NAC
               </span>
-              <span className="font-mono text-[9px] px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 shrink-0">
+              <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
                 LOCKED
               </span>
             </div>
@@ -87,31 +87,31 @@ export function TelemetrySceneBar({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 lg:gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => onCycleScene(-1)}
-            className="p-2 lg:p-1 rounded border border-white/15 hover:border-[#d83933]/70 text-slate-300 cursor-pointer"
+            className="p-1.5 lg:p-1 rounded-lg border border-slate-700/80 hover:border-sky-400/60 text-slate-300 cursor-pointer"
             title="Previous scene ([)"
             aria-label="Previous scene"
           >
-            <ChevronLeft className="w-7 h-7 lg:w-3.5 lg:h-3.5" />
+            <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => onCycleScene(1)}
-            className="p-2.5 lg:p-1 rounded border border-white/15 hover:border-[#d83933]/70 text-slate-300 cursor-pointer"
+            className="p-1.5 lg:p-1 rounded-lg border border-slate-700/80 hover:border-sky-400/60 text-slate-300 cursor-pointer"
             title="Next scene (])"
             aria-label="Next scene"
           >
-            <ChevronRight className="w-7 h-7 lg:w-3.5 lg:h-3.5" />
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
       <div
-        className={`rounded bg-black/60 border border-white/15 p-0.5 font-mono text-[10px] sm:text-[10.5px] ${
-          isMobile ? 'grid grid-cols-2 sm:grid-cols-4 gap-0.5 w-full' : 'inline-flex shrink-0'
+        className={`rounded-lg bg-[#070d19]/80 border border-slate-800 p-0.5 font-mono text-[10px] sm:text-[10.5px] ${
+          isMobile ? 'grid grid-cols-4 gap-0.5 w-full' : 'inline-flex shrink-0'
         }`}
       >
         {VIEW_MODE_TABS.map((tab) => (
@@ -119,13 +119,21 @@ export function TelemetrySceneBar({
             key={tab.id}
             type="button"
             onClick={() => onSelectViewMode(tab.id)}
-            className={`px-2 py-2 lg:px-2.5 lg:py-1 rounded-[3px] transition-colors cursor-pointer text-center truncate ${
+            className={`px-1.5 py-1.5 lg:px-2.5 lg:py-1 rounded-md transition-colors cursor-pointer text-center truncate ${
               viewMode === tab.id
-                ? 'bg-[#d83933] text-white font-semibold'
+                ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50 font-semibold'
                 : 'text-slate-400 hover:text-slate-200 border border-transparent'
             }`}
           >
-            {tab.label}
+            {isMobile
+              ? tab.id === '3d_orbit'
+                ? 'Orbit'
+                : tab.id === '3d_surface'
+                  ? '3D'
+                  : tab.id === '2d_map'
+                    ? '2D Map'
+                    : 'Rover'
+              : tab.label}
           </button>
         ))}
       </div>
@@ -192,14 +200,14 @@ export function OverlayActionToolbar({
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full">
+    <div className="flex items-center gap-1.5 sm:gap-2 max-w-full overflow-x-auto pb-0.5">
       {viewMode !== '3d_orbit' && (
         <button
           type="button"
           onClick={onBackToOrbit}
-          className="bg-[#111317]/95 backdrop-blur-md px-2.5 py-1.5 sm:px-3 rounded-[4px] font-mono text-[11px] text-slate-200 border border-white/15 hover:border-[#d83933]/70 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+          className="hidden lg:inline-flex bg-[#0c1424]/92 backdrop-blur-md px-3 py-1.5 rounded-xl font-mono text-[11px] text-slate-200 border border-slate-700/80 hover:border-sky-400/60 hover:text-white items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
-          <ArrowLeft className="w-7 h-7 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
+          <ArrowLeft className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span>3D ORBIT</span>
         </button>
       )}
@@ -207,14 +215,15 @@ export function OverlayActionToolbar({
       <button
         type="button"
         onClick={onTrySampleScene}
-        className="bg-[#111317]/95 backdrop-blur-md px-3 py-2 lg:py-1.5 rounded-[4px] text-xs text-slate-200 border border-white/15 hover:border-[#d83933]/70 inline-flex items-center gap-2 cursor-pointer"
+        className="bg-[#0c1424]/92 backdrop-blur-md px-2.5 py-1.5 rounded-xl text-xs text-sky-200 border border-sky-400/35 hover:border-sky-400/70 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
       >
-        <Sparkles className="w-7 h-7 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
-        <span>Try a sample scene</span>
+        <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+        <span>Sample</span>
+        <span className="hidden sm:inline">scene</span>
       </button>
 
       {viewMode === '2d_map' && (
-        <div className="bg-[#111317]/95 backdrop-blur-md px-1.5 py-1 rounded-[6px] border border-white/15 inline-flex flex-wrap items-center gap-1 text-xs shadow-lg max-w-full">
+        <div className="bg-[#0c1424]/92 backdrop-blur-md px-1.5 py-1 rounded-xl border border-slate-700/70 inline-flex items-center gap-1 text-xs shadow-lg shrink-0">
           {layerToggles.map((item) => {
             const Icon = item.icon;
             return (
@@ -222,45 +231,45 @@ export function OverlayActionToolbar({
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className={`px-2.5 py-2 lg:py-1 rounded-[4px] inline-flex items-center gap-2 border transition-colors cursor-pointer tabular-nums ${
+                className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 border transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
                   item.active
-                    ? 'bg-white text-black border-white font-semibold'
-                    : 'bg-transparent text-slate-300 border-transparent hover:text-white'
+                    ? 'bg-sky-500/20 text-sky-200 border-sky-400/50 font-medium'
+                    : 'bg-transparent text-slate-400 border-transparent hover:text-slate-200'
                 }`}
               >
-                <Icon className="w-7 h-7 lg:w-3.5 lg:h-3.5 shrink-0" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
           })}
 
-          <span className="hidden lg:inline-block h-4 w-px bg-white/15 mx-0.5" aria-hidden="true" />
+          <span className="h-4 w-px bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
 
           <button
             type="button"
             onClick={onToggleSplitCompare}
-            className={`px-2.5 py-2 lg:py-1 rounded-[4px] inline-flex items-center gap-2 border transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
               splitCompare
-                ? 'bg-white text-black border-white font-semibold'
-                : 'bg-[#111317] text-slate-200 border-white/15 hover:border-white/35'
+                ? 'bg-sky-500/20 text-sky-200 border-sky-400/50 font-medium'
+                : 'bg-transparent text-slate-300 border-transparent hover:text-white'
             }`}
           >
-            <Columns2 className="w-7 h-7 lg:w-3.5 lg:h-3.5 shrink-0" />
-            <span>Split-Compare</span>
+            <Columns2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Split</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleTraverseMode}
             aria-pressed={traverseMode}
-            className={`px-2.5 py-2 lg:py-1 rounded-[4px] inline-flex items-center gap-2 border transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
               traverseMode
-                ? 'bg-[#d83933] text-white border-[#d83933] font-semibold'
-                : 'bg-[#111317] text-slate-200 border-white/15 hover:border-white/35'
+                ? 'bg-sky-500/25 text-sky-200 border-sky-400/60 font-medium'
+                : 'bg-transparent text-slate-300 border-transparent hover:text-white'
             }`}
           >
-            <Route className="w-7 h-7 lg:w-3.5 lg:h-3.5 shrink-0" />
-            <span>Traverse Planner</span>
+            <Route className="w-3.5 h-3.5 shrink-0" />
+            <span>Traverse</span>
           </button>
         </div>
       )}
