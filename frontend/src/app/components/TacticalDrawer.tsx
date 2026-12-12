@@ -195,7 +195,7 @@ export function TacticalDrawer({
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="absolute top-3 right-3 bottom-4 z-30 w-[348px] max-w-[calc(100vw-24px)] bg-[#111317]/95 backdrop-blur-md border border-white/[0.14] rounded-[6px] shadow-2xl flex flex-col overflow-hidden">
+    <aside className="absolute inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] top-auto max-h-[52dvh] lg:inset-x-auto lg:top-3 lg:right-3 lg:bottom-4 lg:max-h-none z-30 lg:w-[348px] bg-[#111317]/95 backdrop-blur-md border border-white/[0.14] rounded-[6px] shadow-2xl flex flex-col overflow-hidden">
       {/* Panel Header */}
       <div className="px-3.5 py-2.5 border-b border-white/[0.12] flex items-center justify-between gap-2 bg-black/30">
         <div className="flex items-center gap-2.5 min-w-0">
