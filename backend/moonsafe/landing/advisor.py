@@ -21,7 +21,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..dotenv import read_project_dotenv
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -605,7 +605,7 @@ def _build_gemini_prompt(
         "- Return JSON strictly matching the response schema with entries for EVERY candidate ID listed below.\n\n"
         f"Image context: width={image_metadata.get('width_px')}px, height={image_metadata.get('height_px')}px, "
         f"gsd_x={image_metadata.get('gsd_x_m_per_px')} m/px, coverage={image_metadata.get('coverage')}.\n"
-        f"ML Boulder Detector Candidate Telemetry:\n{json.dumps(telemetry_rows, indent=2)}"
+        f"ML Boulder Detector Candidate Telemetry:\n{json.dumps(telemetry_rows, separators=(',', ':'))}"
     )
 
 
@@ -658,9 +658,9 @@ def _default_http_post_json(
 
 
 _FALLBACK_GEMINI_MODELS = (
+    "gemini-2.5-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.5-flash",
-    "gemini-2.5-flash",
 )
 
 _CACHE_LOCK = threading.Lock()
@@ -749,8 +749,8 @@ class GeminiLandingClient:
                         # Instantly fail over to the next configured API key on quota/auth/transient errors.
                         continue
                     has_more_models = model_idx < len(models_to_try) - 1
-                    if exc.upstream_status in {404, 429, 500, 503, 504} and has_more_models:
-                        time.sleep(0.25)
+                    if exc.upstream_status == 404 and has_more_models:
+                        time.sleep(0.15)
                         break
                     raise
 
@@ -783,6 +783,7 @@ class GeminiLandingClient:
             ],
             "generationConfig": {
                 "temperature": 0.1,
+                "maxOutputTokens": 600,
                 "responseMimeType": "application/json",
                 "responseSchema": _GEMINI_RESPONSE_SCHEMA,
             },
@@ -805,6 +806,7 @@ class GeminiLandingClient:
             ],
             "generationConfig": {
                 "temperature": 0.15,
+                "maxOutputTokens": 350,
                 "responseMimeType": "application/json",
                 "responseSchema": _THRESHOLD_RECOMMEND_SCHEMA,
             },
@@ -1002,17 +1004,18 @@ def analyze_joint_landing_zones(
     )
     candidates = ml_analysis["candidates"]
     cache_key: str | None = None
-    if gemini_client is None and not gemini_api_key:
+    if gemini_client is None:
         sig_payload = {
             "image_id": image_metadata.get("image_id"),
             "pad_diameter": ml_analysis["pad_diameter"],
             "unit": ml_analysis["unit"],
+            "model": resolve_gemini_model(gemini_model),
             "candidates": [
                 (c["candidate_id"], c["center_px"], c["ml_score"]) for c in candidates
             ],
         }
         cache_key = hashlib.sha256(
-            json.dumps(sig_payload, sort_keys=True).encode("utf-8")
+            json.dumps(sig_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         with _CACHE_LOCK:
             cached_eval = _LANDING_SCREENING_CACHE.get(cache_key)
@@ -1032,7 +1035,7 @@ def analyze_joint_landing_zones(
         detections,
         candidates,
         image_format="JPEG",
-        max_overview_dim=720,
+        max_overview_dim=512,
     )
     gemini_raw = client.evaluate_candidates(
         briefing_img,

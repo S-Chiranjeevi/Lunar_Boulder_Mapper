@@ -24,11 +24,11 @@ def _adaptive_tile_size(image_metadata: Mapping[str, Any] | None) -> int:
     w = int(image_metadata.get("width_px") or 0)
     h = int(image_metadata.get("height_px") or 0)
     max_dim = max(w, h)
-    # Run a single pass for images up to 1500px (covers 1400x1400 NAC scenes in 1 pass),
-    # and 960px tiles for larger strips.
-    if max_dim <= 1500:
+    # Run a single pass for images up to 1600px, and 1024px tiles for larger strips
+    # so CPU scans stay well under 10 seconds.
+    if max_dim <= 1600:
         return max(640, max_dim)
-    return 960
+    return 1024
 
 
 def detect_boulders(
@@ -49,8 +49,8 @@ def detect_boulders(
     config_options.setdefault("slicing_backend", "builtin")
     config_options.setdefault("device", "cpu")
     config_options.setdefault("tile_size", _adaptive_tile_size(image_metadata))
-    config_options.setdefault("tile_overlap_ratio", 0.12)
-    config_options.setdefault("image_size", 800)
+    config_options.setdefault("tile_overlap_ratio", 0.10)
+    config_options.setdefault("image_size", 640)
 
     return _run_yolo(
         image_path,

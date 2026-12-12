@@ -74,7 +74,7 @@ export function LandingAdvisorPanel({
     onRunConsensus({
       pad_diameter: padDiameter,
       unit,
-      num_candidates: 4,
+      num_candidates: 3,
       ml_weight: Number(mlWeight.toFixed(2)),
     });
   }

@@ -209,6 +209,50 @@ function isMobileBrowser(): boolean {
   return mobileUa || coarse;
 }
 
+async function prepareFastUploadRaster(
+  file: File,
+  gsd: number | null,
+  preserveOriginal: boolean,
+): Promise<{ file: File; adjustedGsd: number | null }> {
+  if (preserveOriginal || /\.tiff?$/i.test(file.name)) {
+    return { file, adjustedGsd: gsd };
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode skipped'));
+      el.src = url;
+    });
+    const maxDim = Math.max(img.naturalWidth, img.naturalHeight);
+    if (maxDim <= 1280 || maxDim === 0) {
+      return { file, adjustedGsd: gsd };
+    }
+    const scale = 1280 / maxDim;
+    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { file, adjustedGsd: gsd };
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
+    );
+    if (!blob) return { file, adjustedGsd: gsd };
+    const stem = file.name.replace(/\.[^.]+$/, '') || 'nac_scene';
+    const resizedFile = new File([blob], `${stem}.jpg`, { type: 'image/jpeg' });
+    const adjustedGsd = gsd !== null ? Number((gsd / scale).toFixed(4)) : null;
+    return { file: resizedFile, adjustedGsd };
+  } catch {
+    return { file, adjustedGsd: gsd };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function requestGyroFromUserGesture(): void {
   if (typeof window === 'undefined' || !isMobileBrowser()) return;
   const OrientationCtor = window.DeviceOrientationEvent as unknown as {
@@ -420,7 +464,7 @@ export function App() {
         if (cancelled) return;
         const more = await pollJobOnce(activeJob.job_id);
         if (!cancelled && more) schedule();
-      }, 1200);
+      }, 350);
     };
     schedule();
     return () => {
@@ -631,7 +675,7 @@ export function App() {
         image_id: selectedImage.image_id,
         threshold_profile: selectedProfile,
         size_method: 'max_bbox_extent',
-        include_landing_advice: true,
+        include_landing_advice: false,
         detection_options: {
           confidence_threshold: 0.25,
           merge_strategy: 'wbf',
@@ -720,9 +764,15 @@ export function App() {
     setUploadError(null);
     try {
       const parsedGsd = Number(gsdInput);
-      const effectiveGsd =
+      const rawGsd =
         Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : storedManifest.gsd_x_m_per_px;
-      const sourceStem = pendingFile.name.replace(/\.[^.]+$/, '') || 'nac_scene';
+      const preserveOriginal = Boolean(pendingManifest || storedManifest.image_to_lunar);
+      const { file: uploadReadyFile, adjustedGsd: effectiveGsd } = await prepareFastUploadRaster(
+        pendingFile,
+        rawGsd,
+        preserveOriginal,
+      );
+      const sourceStem = uploadReadyFile.name.replace(/\.[^.]+$/, '') || 'nac_scene';
 
       // Auto-attach a sidecar manifest from stored settings when none was manually picked.
       let manifestToSend = pendingManifest;
@@ -737,21 +787,21 @@ export function App() {
         };
         manifestToSend = new File(
           [JSON.stringify(autoManifest, null, 2)],
-          `${pendingFile.name}.json`,
+          `${uploadReadyFile.name}.json`,
           { type: 'application/json' },
         );
       }
 
       const resp = await uploadImage({
-        file: pendingFile,
+        file: uploadReadyFile,
         manifest: manifestToSend,
         gsdXMPerPx: effectiveGsd ? String(effectiveGsd) : undefined,
         gsdYMPerPx: effectiveGsd ? String(effectiveGsd) : undefined,
         coverage: coverageInput,
         overwrite: true,
       });
-      if (!/\.tiff?$/i.test(pendingFile.name)) {
-        const blobUrl = URL.createObjectURL(pendingFile);
+      if (!/\.tiff?$/i.test(uploadReadyFile.name)) {
+        const blobUrl = URL.createObjectURL(uploadReadyFile);
         setLocalPreviewUrls((prev) => ({ ...prev, [resp.image_id]: blobUrl }));
       }
       setImages((prev) => [

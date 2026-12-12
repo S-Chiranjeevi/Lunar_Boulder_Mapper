@@ -57,7 +57,7 @@ class LandingAdvisoryRequest(BaseModel):
 
     pad_diameter: float = Field(default=25.0, gt=0)
     unit: Literal["m", "px"] = "m"
-    num_candidates: int = Field(default=4, ge=1, le=6)
+    num_candidates: int = Field(default=3, ge=1, le=6)
     ml_weight: float = Field(default=0.55, ge=0.1, le=0.9)
     gemini_model: str | None = None
     gemini_api_key: str | None = None
