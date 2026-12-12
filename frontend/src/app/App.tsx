@@ -1664,16 +1664,16 @@ export function App() {
               <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 space-y-0.5">
                 <div className="truncate">
                   Nearest Safe Pad: {recommendedZones[0].rank} (
-                  {recommendedZones[0].safePct.toFixed(0)}% Clear •{' '}
+                  {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
                   {recommendedZones[0].nearestBoulderM !== null
-                    ? `${recommendedZones[0].nearestBoulderM.toFixed(1)} m Boulder Clearance`
+                    ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
                     : 'No Boulders Detected'}
                   )
                 </div>
                 {divertCorridors[0] && (
                   <div className="text-[10.5px] text-sky-300 font-medium truncate">
-                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(1)} m · Hdg{' '}
-                    {Math.round(divertCorridors[0].headingDeg)}° · Est. Δv{' '}
+                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
+                    {divertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
                     {divertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
                     {divertCorridors[0].landmarkLock}
                   </div>

@@ -74,8 +74,8 @@ interface RemoteRoverSession {
 
 const ANALYSIS_W = 160;
 const ANALYSIS_H = 120;
-const STREAM_W = 240;
-const STREAM_H = 180;
+const STREAM_W = 200;
+const STREAM_H = 150;
 const ROVER_SESSION_STORAGE_KEY = 'moonsafe.rover_session_id';
 
 export function isLikelyMobileDevice(): boolean {
@@ -137,8 +137,8 @@ function analyzePotholeFrame(
   const variance = count > 0 ? Math.max(0, sumSq / count - mean * mean) : 0;
   const std = Math.sqrt(variance);
 
-  const sensFactor = 0.55 + ((100 - sensitivity) / 100) * 0.9;
-  const darkCutoff = Math.max(12, Math.min(mean * 0.62, mean - std * sensFactor));
+  const sensFactor = 0.45 + ((100 - sensitivity) / 100) * 0.85;
+  const darkCutoff = Math.max(14, Math.min(mean * 0.72, mean - std * sensFactor));
 
   const cols = 10;
   const rows = 6;
@@ -147,10 +147,11 @@ function analyzePotholeFrame(
   const cellW = roiW / cols;
   const cellH = roiH / rows;
 
-  const boxes: PotholeDetectionResult['boxes'] = [];
-  let totalPitPixels = 0;
-  let weightedX = 0;
-  let maxCellScore = 0;
+  const cellMeans = new Float32Array(rows * cols);
+  const cellDarkRatios = new Float32Array(rows * cols);
+  const cellEdges = new Float32Array(rows * cols);
+  const cellDarkCounts = new Int32Array(rows * cols);
+  const cellBounds: Array<{ cx0: number; cy0: number; cx1: number; cy1: number }> = [];
 
   for (let r = 0; r < rows; r += 1) {
     const cy0 = Math.floor(yStart + r * cellH);
@@ -158,6 +159,7 @@ function analyzePotholeFrame(
     for (let c = 0; c < cols; c += 1) {
       const cx0 = Math.floor(xStart + c * cellW);
       const cx1 = Math.floor(xStart + (c + 1) * cellW);
+      cellBounds.push({ cx0, cy0, cx1, cy1 });
 
       let cellDark = 0;
       let cellPixels = 0;
@@ -177,20 +179,55 @@ function analyzePotholeFrame(
         }
       }
 
-      if (cellPixels === 0) continue;
-      const darkRatio = cellDark / cellPixels;
-      const cellMean = cellLumSum / cellPixels;
-      const avgEdge = edgeEnergy / cellPixels;
-      const contrastDrop = mean > 1 ? Math.max(0, (mean - cellMean) / mean) : 0;
+      const gIdx = r * cols + c;
+      if (cellPixels > 0) {
+        cellMeans[gIdx] = cellLumSum / cellPixels;
+        cellDarkRatios[gIdx] = cellDark / cellPixels;
+        cellEdges[gIdx] = edgeEnergy / cellPixels;
+        cellDarkCounts[gIdx] = cellDark;
+      }
+    }
+  }
 
-      if (darkRatio >= 0.35 && contrastDrop >= 0.32 && (cellMean < 75 || avgEdge > 10)) {
+  const boxes: PotholeDetectionResult['boxes'] = [];
+  let totalPitPixels = 0;
+  let weightedX = 0;
+  let maxCellScore = 0;
+
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const gIdx = r * cols + c;
+      const cellMean = cellMeans[gIdx];
+      const darkRatio = cellDarkRatios[gIdx];
+      const avgEdge = cellEdges[gIdx];
+      const cellDark = cellDarkCounts[gIdx];
+
+      // Local ring contrast: compare cell against its 8 neighbors to reject uniform dark floors.
+      let nSum = 0;
+      let nCount = 0;
+      for (let dr = -1; dr <= 1; dr += 1) {
+        for (let dc = -1; dc <= 1; dc += 1) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+            nSum += cellMeans[nr * cols + nc];
+            nCount += 1;
+          }
+        }
+      }
+      const localRef = nCount > 0 ? Math.max(mean, nSum / nCount) : mean;
+      const localDrop = localRef > 1 ? Math.max(0, (localRef - cellMean) / localRef) : 0;
+
+      if (darkRatio >= 0.28 && localDrop >= 0.22 && avgEdge > 7.5) {
         const depthScore = Math.min(
           100,
-          Math.round(darkRatio * 55 + contrastDrop * 45 + Math.min(20, avgEdge * 0.5)),
+          Math.round(darkRatio * 48 + localDrop * 52 + Math.min(20, avgEdge * 0.45)),
         );
         if (depthScore > maxCellScore) maxCellScore = depthScore;
         totalPitPixels += cellDark;
         weightedX += ((c + 0.5) / cols) * cellDark;
+        const { cx0, cy0, cx1, cy1 } = cellBounds[gIdx];
         boxes.push({
           x: cx0 / w,
           y: cy0 / h,
@@ -705,7 +742,7 @@ export function RoverMonitorPanel({
           if (overlayCanvasRef.current && overlayCanvasRef.current.width > 0) {
             sctx.drawImage(overlayCanvasRef.current, 0, 0, STREAM_W, STREAM_H);
           }
-          frameDataUrl = sc.toDataURL('image/jpeg', 0.55);
+          frameDataUrl = sc.toDataURL('image/jpeg', 0.42);
         }
       }
 
@@ -760,14 +797,24 @@ export function RoverMonitorPanel({
       }
     };
 
-    void syncOnce();
-    const timer = window.setInterval(() => {
-      void syncOnce();
-    }, monitoring ? 450 : 1400);
+    let timerId: number | null = null;
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => {
+        void loop();
+      }, monitoring ? 140 : 1200);
+    };
+
+    const loop = async () => {
+      await syncOnce();
+      scheduleNext();
+    };
+
+    void loop();
 
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [role, sessionId, monitoring, startSensors, stopSensors]);
 
@@ -776,6 +823,7 @@ export function RoverMonitorPanel({
     if (role !== 'laptop_monitor') return;
 
     let cancelled = false;
+    let timerId: number | null = null;
     const pollOnce = async () => {
       try {
         const res = await fetch(
@@ -801,14 +849,20 @@ export function RoverMonitorPanel({
       }
     };
 
-    void pollOnce();
-    const timer = window.setInterval(() => {
-      void pollOnce();
-    }, 450);
+    const loop = async () => {
+      await pollOnce();
+      if (!cancelled) {
+        timerId = window.setTimeout(() => {
+          void loop();
+        }, 160);
+      }
+    };
+
+    void loop();
 
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [role, sessionId]);
 

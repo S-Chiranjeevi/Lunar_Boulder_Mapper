@@ -205,12 +205,12 @@ export function OverlayActionToolbar({
   ];
 
   return (
-    <div className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 lg:gap-1.5 w-full lg:w-auto max-w-full">
+    <div className="flex flex-wrap items-center gap-2 lg:gap-1.5 w-full lg:w-auto max-w-full">
       {viewMode !== '3d_orbit' && (
         <button
           type="button"
           onClick={onBackToOrbit}
-          className="hidden lg:inline-flex bg-[#0c1424]/92 backdrop-blur-md px-3 py-1.5 rounded-xl font-mono text-[11px] text-slate-200 border border-slate-700/80 hover:border-sky-400/60 hover:text-white items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          className="hidden lg:inline-flex bg-[#0c1424]/92 backdrop-blur-md px-2.5 py-1.5 rounded-xl font-mono text-[11px] text-slate-200 border border-slate-700/80 hover:border-sky-400/60 hover:text-white items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span>3D ORBIT</span>
@@ -227,7 +227,7 @@ export function OverlayActionToolbar({
       </button>
 
       {viewMode === '2d_map' && (
-        <div className="w-full lg:w-auto bg-[#0c1424]/92 backdrop-blur-md p-1.5 lg:px-1.5 lg:py-1 rounded-xl border border-slate-700/70 grid grid-cols-2 sm:grid-cols-3 lg:inline-flex items-center gap-1.5 lg:gap-1 text-sm lg:text-xs shadow-lg shrink-0">
+        <div className="w-full lg:w-auto bg-[#0c1424]/92 backdrop-blur-md p-1.5 lg:px-1.5 lg:py-1 rounded-xl border border-slate-700/70 grid grid-cols-2 sm:grid-cols-3 lg:inline-flex lg:flex-wrap items-center gap-1.5 lg:gap-1 text-sm lg:text-xs shadow-lg max-w-full">
           {layerToggles.map((item) => {
             const Icon = item.icon;
             return (
