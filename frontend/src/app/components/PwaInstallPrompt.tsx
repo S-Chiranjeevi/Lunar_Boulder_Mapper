@@ -96,7 +96,7 @@ export function PwaInstallPrompt() {
 
   return (
     <div
-      className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 rounded-lg border border-sky-400/40 bg-[#081122]/95 backdrop-blur-md p-4 shadow-2xl text-slate-100"
+      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 left-4 sm:left-auto sm:w-96 z-50 rounded-lg border border-sky-400/40 bg-[#081122]/95 backdrop-blur-md p-4 shadow-2xl text-slate-100"
       role="dialog"
       aria-labelledby="pwa-install-title"
     >
@@ -124,13 +124,13 @@ export function PwaInstallPrompt() {
           className="text-slate-400 hover:text-white p-1 cursor-pointer shrink-0"
           aria-label="Cancel app install"
         >
-          <X className="w-4 h-4" />
+          <X className="w-5 h-5" />
         </button>
       </div>
 
       {iosHint ? (
-        <div className="mt-3 rounded border border-slate-700/80 bg-[#050b16] px-3 py-2 text-[11px] text-slate-300 flex items-center gap-2">
-          <Share className="w-4 h-4 text-sky-400 shrink-0" />
+        <div className="mt-3 rounded border border-slate-700/80 bg-[#050b16] px-3 py-2 text-xs text-slate-300 flex items-center gap-2">
+          <Share className="w-5 h-5 text-sky-400 shrink-0" />
           <span>
             Tap <strong>Share</strong> in Safari, then choose <strong>Add to Home Screen</strong>.
           </span>
@@ -152,7 +152,7 @@ export function PwaInstallPrompt() {
             disabled={!deferredPrompt || installing}
             className="ms-btn-primary text-xs py-1.5 px-3.5"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4" />
             <span>{installing ? 'Installing…' : 'Install'}</span>
           </button>
         )}

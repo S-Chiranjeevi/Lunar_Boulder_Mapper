@@ -199,7 +199,7 @@ export function TacticalDrawer({
       {/* Panel Header */}
       <div className="px-3.5 py-2.5 border-b border-white/[0.12] flex items-center justify-between gap-2 bg-black/30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-[#d83933]/60 shrink-0" />
+          <div className="w-8 h-8 lg:w-7 lg:h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-[#d83933]/60 shrink-0" />
           <div className="min-w-0">
             <div className="text-xs font-semibold text-slate-100 truncate">{sceneTitle}</div>
             <div className="flex items-center gap-1 mt-0.5 font-mono text-[9.5px]">
@@ -213,15 +213,15 @@ export function TacticalDrawer({
         <button
           type="button"
           onClick={onCollapse}
-          className="font-mono text-[10px] text-slate-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer"
+          className="font-mono text-[10px] text-slate-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer shrink-0"
         >
           <span>HIDE</span>
-          <ChevronRight className="w-3 h-3" />
+          <ChevronRight className="w-5 h-5 lg:w-3 lg:h-3" />
         </button>
       </div>
 
       {/* 4 HUD Tabs */}
-      <div className="grid grid-cols-4 border-b border-white/[0.12] bg-black/40 font-mono text-[10px]">
+      <div className="grid grid-cols-4 border-b border-white/[0.12] bg-black/40 font-mono text-[10px] sm:text-[10.5px]">
         {(
           [
             { id: 'overview', label: 'OVERVIEW' },
@@ -234,7 +234,7 @@ export function TacticalDrawer({
             key={tab.id}
             type="button"
             onClick={() => onChangeHudTab(tab.id)}
-            className={`py-2.5 border-b-2 transition-colors cursor-pointer ${
+            className={`px-1 py-2.5 border-b-2 transition-colors cursor-pointer truncate ${
               hudTab === tab.id
                 ? 'border-[#d83933] text-white font-semibold bg-[#d83933]/10'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -246,11 +246,11 @@ export function TacticalDrawer({
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 overflow-y-auto p-3.5 flex flex-col gap-3 text-xs select-text">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 flex flex-col gap-3 text-xs select-text">
         {/* OVERVIEW TAB */}
         {hudTab === 'overview' && (
           <>
-            <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 text-[11px] font-mono tabular-nums">
+            <dl className="grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 text-[11px] font-mono tabular-nums">
               <dt className="text-slate-500">SCENE ID</dt>
               <dd className="text-right text-slate-200 truncate">{sceneProduct}</dd>
               <dt className="text-slate-500">PRODUCT</dt>
@@ -354,8 +354,8 @@ export function TacticalDrawer({
                         : 'bg-black/45 border-white/10 text-slate-300 hover:border-white/30'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-1.5 text-[11px] truncate">
-                      <Sparkles className="w-3 h-3 text-[#d83933] shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 text-[11px] min-w-0 truncate">
+                      <Sparkles className="w-5 h-5 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
                       <span className="truncate">{label}</span>
                     </span>
                     <span className="font-mono text-[9.5px] text-slate-400 shrink-0">{tag}</span>
@@ -384,7 +384,7 @@ export function TacticalDrawer({
             )}
 
             {!activeAdvice && results?.landing_advice_error && (
-              <div className="rounded border border-amber-500/35 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200">
+              <div className="rounded border border-amber-500/35 bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-200 break-words [overflow-wrap:anywhere]">
                 ML scan completed ({detections.length} boulders). Gemini note:{' '}
                 {results.landing_advice_error.message}
               </div>
@@ -403,7 +403,7 @@ export function TacticalDrawer({
               {jobIsRunning ? (
                 <div className="flex items-center gap-1.5">
                   <div className="ms-btn-primary text-xs py-2 flex-1 opacity-90 cursor-wait">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-4 h-4 lg:w-3.5 lg:h-3.5 animate-spin shrink-0" />
                     <span>
                       {activeJob?.stage ?? 'queued'}
                       {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
@@ -415,7 +415,7 @@ export function TacticalDrawer({
                     title="Cancel scan"
                     className="ms-btn-secondary px-2.5 py-2 text-xs text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
                   </button>
                 </div>
               ) : (
@@ -424,7 +424,7 @@ export function TacticalDrawer({
                   onClick={onRunCollectiveScan}
                   className="ms-btn-primary text-xs py-2"
                 >
-                  <Play className="w-3.5 h-3.5" />
+                  <Play className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
                   <span>RUN SCREEN</span>
                 </button>
               )}
@@ -433,7 +433,7 @@ export function TacticalDrawer({
                 onClick={onOpen2DMap}
                 className="ms-btn-secondary text-xs py-2 font-mono"
               >
-                <Layers className="w-3.5 h-3.5 text-[#d83933]" />
+                <Layers className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
                 <span>2D ANALYZE</span>
               </button>
             </div>
@@ -443,7 +443,7 @@ export function TacticalDrawer({
               onClick={onOpenOrbit}
               className="ms-btn-secondary w-full text-xs py-2 font-mono text-slate-300"
             >
-              <Globe className="w-3.5 h-3.5 text-[#d83933]" />
+              <Globe className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
               <span>RETURN TO LUNAR ORBIT</span>
             </button>
           </>
