@@ -89,7 +89,7 @@ def _render_preview_png(image_path: Path, max_dim: int) -> tuple[bytes, int, int
                     img.thumbnail((max_dim, max_dim))
 
             buf = io.BytesIO()
-            img.save(buf, format="PNG")
+            img.save(buf, format="PNG", compress_level=1)
             return (buf.getvalue(), img.width, img.height)
     except Exception as exc:
         raise UnsupportedImageryError(f"Could not render preview for {image_path.name}: {exc}") from exc
@@ -135,6 +135,7 @@ def create_app(
         geo_mapper=geo_port,
         risk_calculator=risk_port,
         landing_advisor=advisor_port,
+        max_workers=1,
         check_detector_on_submit=check_detector_on_submit,
     )
 
@@ -247,6 +248,8 @@ def create_app(
             manifest_bytes=manifest_bytes,
             overwrite=overwrite,
         )
+        for stale_preview in stored.image_path.parent.glob(".preview_*.png"):
+            stale_preview.unlink(missing_ok=True)
         return format_image_response(stored.metadata, created_at=stored.created_at)
 
     @app.get("/api/v1/images", include_in_schema=False)
@@ -271,13 +274,29 @@ def create_app(
         max_dim: int = Query(default=1024, ge=64, le=4096),
     ) -> Response:
         stored = store.get_image(image_id)
+        cache_path = stored.image_path.parent / f".preview_{max_dim}.png"
+        if cache_path.is_file():
+            png_bytes = cache_path.read_bytes()
+            return Response(
+                content=png_bytes,
+                media_type="image/png",
+                headers={
+                    "X-MoonSafe-Image-Id": stored.image_id,
+                    "Cache-Control": "public, max-age=3600",
+                },
+            )
         png_bytes, width, height = _render_preview_png(stored.image_path, max_dim=max_dim)
+        try:
+            cache_path.write_bytes(png_bytes)
+        except OSError:
+            pass
         return Response(
             content=png_bytes,
             media_type="image/png",
             headers={
                 "X-MoonSafe-Image-Id": stored.image_id,
                 "X-MoonSafe-Preview-Dimensions": f"{width}x{height}",
+                "Cache-Control": "public, max-age=3600",
             },
         )
 

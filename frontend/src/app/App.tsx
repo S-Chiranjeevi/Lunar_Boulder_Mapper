@@ -233,6 +233,7 @@ export function App() {
   );
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [localPreviewUrls, setLocalPreviewUrls] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -609,6 +610,10 @@ export function App() {
         coverage: coverageInput,
         overwrite: true,
       });
+      if (!/\.tiff?$/i.test(pendingFile.name)) {
+        const blobUrl = URL.createObjectURL(pendingFile);
+        setLocalPreviewUrls((prev) => ({ ...prev, [resp.image_id]: blobUrl }));
+      }
       setImages((prev) => [
         resp.metadata,
         ...prev.filter((i) => i.image_id !== resp.metadata.image_id),
@@ -716,7 +721,9 @@ export function App() {
       : '0.50';
   const sceneTitle = selectedImage?.source_image_id || activeRegion.name;
   const sceneProduct = selectedImage?.image_id || activeRegion.product;
-  const previewUrl = selectedImage ? getImagePreviewUrl(selectedImage.image_id) : undefined;
+  const previewUrl = selectedImage
+    ? localPreviewUrls[selectedImage.image_id] ?? getImagePreviewUrl(selectedImage.image_id)
+    : undefined;
   const jobIsRunning =
     isStartingJob || activeJob?.status === 'queued' || activeJob?.status === 'running';
 

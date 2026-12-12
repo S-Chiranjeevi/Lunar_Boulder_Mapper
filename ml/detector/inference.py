@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -68,6 +69,7 @@ def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
 
 
 _MODEL_CACHE: dict[Path, Any] = {}
+_MODEL_CACHE_LOCK = threading.Lock()
 
 
 class _UltralyticsTilePredictor:
@@ -80,22 +82,23 @@ class _UltralyticsTilePredictor:
     def _load(self) -> Any:
         if self._model is not None:
             return self._model
-        cached = _MODEL_CACHE.get(self._weights_path)
-        if cached is not None:
-            self._model = cached
+        with _MODEL_CACHE_LOCK:
+            cached = _MODEL_CACHE.get(self._weights_path)
+            if cached is not None:
+                self._model = cached
+                return self._model
+            if not _has_package("torch") or not _has_package("ultralytics"):
+                raise DetectorDependencyError(
+                    "PyTorch ('torch') and 'ultralytics' are required for YOLO inference."
+                )
+            from ultralytics import YOLO  # type: ignore[import-not-found]
+
+            model = YOLO(str(self._weights_path))
+            _MODEL_CACHE[self._weights_path] = model
+            self._model = model
             return self._model
-        if not _has_package("torch") or not _has_package("ultralytics"):
-            raise DetectorDependencyError(
-                "PyTorch ('torch') and 'ultralytics' are required for YOLO inference."
-            )
-        from ultralytics import YOLO  # type: ignore[import-not-found]
 
-        model = YOLO(str(self._weights_path))
-        _MODEL_CACHE[self._weights_path] = model
-        self._model = model
-        return self._model
-
-    def _predict_kwargs(self, config: DetectorConfig, *, batch_size: int | None = None) -> dict[str, Any]:
+    def _predict_kwargs(self, config: DetectorConfig) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "imgsz": config.image_size,
             "conf": config.confidence_threshold,
@@ -106,8 +109,6 @@ class _UltralyticsTilePredictor:
         }
         if config.device is not None:
             kwargs["device"] = config.device
-        if batch_size is not None:
-            kwargs["batch"] = batch_size
         return kwargs
 
     @staticmethod
@@ -129,24 +130,6 @@ class _UltralyticsTilePredictor:
         for result in results:
             preds.extend(self._extract_result_preds(result))
         return preds
-
-    def predict_batch(
-        self,
-        tiles_rgb: Sequence[np.ndarray],
-        config: DetectorConfig,
-        *,
-        chunk_size: int = 8,
-    ) -> list[list[dict[str, Any]]]:
-        if not tiles_rgb:
-            return []
-        model = self._load()
-        all_preds: list[list[dict[str, Any]]] = []
-        for start in range(0, len(tiles_rgb), chunk_size):
-            batch = list(tiles_rgb[start : start + chunk_size])
-            results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
-            for result in results:
-                all_preds.append(self._extract_result_preds(result))
-        return all_preds
 
 
 def _run_sahi_inference(
@@ -285,13 +268,9 @@ class BoulderDetector:
                 self.config.tile_overlap_ratio,
             )
             tile_detections: list[dict[str, Any]] = []
-            tile_crops = [rgb[win.y0 : win.y1, win.x0 : win.x1] for win in windows]
-            if hasattr(predictor, "predict_batch"):
-                batch_preds = predictor.predict_batch(tile_crops, self.config)
-            else:
-                batch_preds = [predictor(tile_crop, self.config) for tile_crop in tile_crops]
-
-            for win, preds in zip(windows, batch_preds):
+            for win in windows:
+                tile_crop = rgb[win.y0 : win.y1, win.x0 : win.x1]
+                preds = predictor(tile_crop, self.config)
                 for pred in preds:
                     conf = float(pred["confidence"])
                     if conf < self.config.confidence_threshold:
