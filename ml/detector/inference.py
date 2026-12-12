@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import json
 import os
 import threading
 from pathlib import Path
@@ -144,11 +145,7 @@ def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
 
         nonzero_mask = candidate_mask & (arr != 0.0)
         nonzero_count = int(np.sum(nonzero_mask))
-        valid_mask = (
-            nonzero_mask
-            if nonzero_count >= max(16, int(0.05 * finite_count))
-            else candidate_mask
-        )
+        valid_mask = nonzero_mask if nonzero_count >= 16 else candidate_mask
 
         valid_vals = arr[valid_mask]
         lo, hi = (float(v) for v in np.nanpercentile(valid_vals, [1.0, 99.0]))
@@ -322,7 +319,7 @@ class _UltralyticsTilePredictor:
         *,
         chunk_size: int | None = None,
     ) -> list[list[dict[str, Any]]]:
-        """Run batched tile prediction in a single forward pass with cached weights."""
+        """Run batched tile prediction in a single forward pass with per-tile shape fallback."""
         if not tiles_rgb:
             return []
         model = self._load()
@@ -331,9 +328,23 @@ class _UltralyticsTilePredictor:
         with _inference_context():
             for start in range(0, len(tiles_rgb), step):
                 batch = [np.ascontiguousarray(t) for t in tiles_rgb[start : start + step]]
-                results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
-                for result in results:
-                    all_preds.append(self._extract_result_preds(result))
+                try:
+                    results = model.predict(
+                        source=batch,
+                        **self._predict_kwargs(config, batch_size=len(batch)),
+                    )
+                    if len(results) != len(batch):
+                        raise ValueError("Batch prediction result count mismatch")
+                    for result in results:
+                        all_preds.append(self._extract_result_preds(result))
+                except (RuntimeError, ValueError, TypeError):
+                    per_tile_kwargs = self._predict_kwargs(config)
+                    for tile in batch:
+                        res_list = model.predict(source=tile, **per_tile_kwargs)
+                        tile_preds: list[dict[str, Any]] = []
+                        for res in res_list:
+                            tile_preds.extend(self._extract_result_preds(res))
+                        all_preds.append(tile_preds)
         return all_preds
 
 
@@ -574,6 +585,32 @@ class BoulderDetector:
         ]
 
 
+def resolve_calibrated_confidence_threshold(weights_path: str | Path | None) -> float | None:
+    """Read optimal F1 confidence threshold from model_metadata.json near weights when present."""
+    if weights_path is None:
+        return None
+    wpath = Path(weights_path)
+    candidates = [
+        wpath.parent / "model_metadata.json",
+        wpath.parent.parent / "model_metadata.json",
+    ]
+    for meta_path in candidates:
+        if not meta_path.is_file():
+            continue
+        try:
+            payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, Mapping):
+            continue
+        raw = payload.get("optimal_confidence_threshold")
+        if isinstance(raw, (int, float)) and np.isfinite(raw):
+            val = float(raw)
+            if 0.05 <= val <= 0.95:
+                return round(val, 4)
+    return None
+
+
 def warmup_model(weights_path: str | Path) -> bool:
     """Pre-load YOLO weights and run a tiny dummy pass so the first scan is instant."""
     path = Path(weights_path)
@@ -600,6 +637,9 @@ def detect_boulders(
     opts = dict(options or {})
     if weights_path is not None:
         opts.setdefault("weights_path", weights_path)
+    if opts.get("confidence_threshold") is None:
+        calibrated = resolve_calibrated_confidence_threshold(opts.get("weights_path"))
+        opts["confidence_threshold"] = calibrated if calibrated is not None else 0.25
     image_size = int(opts.setdefault("image_size", 640))
     opts["tile_size"] = _adaptive_tile_size(opts.get("tile_size", 512), image_size)
     opts.setdefault("tile_overlap_ratio", 0.22)

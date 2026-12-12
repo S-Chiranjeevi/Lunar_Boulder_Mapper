@@ -201,6 +201,20 @@ export function normalizeLatLngInBounds(
 }
 
 /**
+ * Clamp a numeric input value into [min, max], eliminating NaN, Infinity, and -0.
+ */
+export function clampFinite(
+  value: number,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  const clamped = Math.max(min, Math.min(max, value));
+  return Object.is(clamped, -0) || clamped === 0 ? 0 : clamped;
+}
+
+/**
  * Convert a pixel bbox [xMin, yMin, xMax, yMax] to Leaflet bounds [[south, west], [north, east]].
  */
 export function pixelBboxToLeafletBounds(

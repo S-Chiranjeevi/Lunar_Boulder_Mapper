@@ -1,5 +1,6 @@
 import { Flame, Layers, Route, SlidersHorizontal, Sun } from 'lucide-react';
 import type { RiskClass } from '../../app/types/contracts';
+import { clampFinite } from './coordinates';
 import type { MapLayerState } from './types';
 
 interface LayerControlsProps {
@@ -76,11 +77,16 @@ export function LayerControls({
                 max={1}
                 step={0.05}
                 value={layers.imageOpacity}
-                onChange={(e) => onChange({ ...layers, imageOpacity: Number(e.target.value) })}
+                onChange={(e) =>
+                  onChange({
+                    ...layers,
+                    imageOpacity: clampFinite(Number(e.target.value), 0.1, 1, 1),
+                  })
+                }
                 className="w-24 accent-[#d83933]"
               />
-              <span className="font-mono tabular-nums w-8 text-right">
-                {Math.round(layers.imageOpacity * 100)}%
+              <span className="font-mono tabular-nums w-10 text-right">
+                {(layers.imageOpacity * 100).toFixed(1)}%
               </span>
             </div>
           </label>
@@ -112,7 +118,10 @@ export function LayerControls({
                 step={0.05}
                 value={layers.minDetectionConfidence}
                 onChange={(e) =>
-                  onChange({ ...layers, minDetectionConfidence: Number(e.target.value) })
+                  onChange({
+                    ...layers,
+                    minDetectionConfidence: clampFinite(Number(e.target.value), 0, 0.95, 0.25),
+                  })
                 }
                 className="w-24 accent-[#d83933]"
               />
@@ -152,11 +161,16 @@ export function LayerControls({
                   max={0.9}
                   step={0.05}
                   value={layers.riskOpacity}
-                  onChange={(e) => onChange({ ...layers, riskOpacity: Number(e.target.value) })}
+                  onChange={(e) =>
+                    onChange({
+                      ...layers,
+                      riskOpacity: clampFinite(Number(e.target.value), 0.1, 0.9, 0.35),
+                    })
+                  }
                   className="w-24 accent-[#d83933]"
                 />
-                <span className="font-mono tabular-nums w-8 text-right">
-                  {Math.round(layers.riskOpacity * 100)}%
+                <span className="font-mono tabular-nums w-10 text-right">
+                  {(layers.riskOpacity * 100).toFixed(1)}%
                 </span>
               </div>
             </label>
@@ -257,7 +271,9 @@ export function LayerControls({
             <label className="flex flex-col gap-1">
               <div className="flex items-center justify-between font-mono tabular-nums">
                 <span>Sun Elevation</span>
-                <span className="text-amber-300 font-semibold">{layers.sunElevationDeg}°</span>
+                <span className="text-amber-300 font-semibold">
+                  {layers.sunElevationDeg.toFixed(1)}°
+                </span>
               </div>
               <input
                 type="range"
@@ -266,21 +282,26 @@ export function LayerControls({
                 step={1}
                 value={layers.sunElevationDeg}
                 onChange={(e) =>
-                  onChange({ ...layers, sunElevationDeg: Number(e.target.value) })
+                  onChange({
+                    ...layers,
+                    sunElevationDeg: clampFinite(Number(e.target.value), 5, 45, 15),
+                  })
                 }
                 className="w-full accent-[#d83933]"
               />
               <div className="flex justify-between font-mono text-[9px] text-[#737067]">
-                <span>5° Polar</span>
-                <span>15°</span>
-                <span>45°</span>
+                <span>5.0° Polar</span>
+                <span>15.0°</span>
+                <span>45.0°</span>
               </div>
             </label>
 
             <label className="flex flex-col gap-1">
               <div className="flex items-center justify-between font-mono tabular-nums">
                 <span>Sun Azimuth</span>
-                <span className="text-sky-300 font-semibold">{layers.sunAzimuthDeg}°</span>
+                <span className="text-sky-300 font-semibold">
+                  {layers.sunAzimuthDeg.toFixed(1)}°
+                </span>
               </div>
               <input
                 type="range"
@@ -289,7 +310,10 @@ export function LayerControls({
                 step={5}
                 value={layers.sunAzimuthDeg}
                 onChange={(e) =>
-                  onChange({ ...layers, sunAzimuthDeg: Number(e.target.value) })
+                  onChange({
+                    ...layers,
+                    sunAzimuthDeg: clampFinite(Number(e.target.value), 0, 360, 135),
+                  })
                 }
                 className="w-full accent-[#d83933]"
               />

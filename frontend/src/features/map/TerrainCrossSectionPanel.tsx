@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Activity, ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { RiskClass } from '../../app/types/contracts';
 import type { CrossSectionProfile } from './lunarAnalytics';
@@ -23,6 +23,25 @@ export function TerrainCrossSectionPanel({
 }: TerrainCrossSectionPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverRafRef.current !== null) {
+        window.cancelAnimationFrame(hoverRafRef.current);
+      }
+    };
+  }, []);
+
+  function scheduleHoverIdx(idx: number | null) {
+    pendingHoverRef.current = idx;
+    if (hoverRafRef.current !== null) return;
+    hoverRafRef.current = window.requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      setHoverIdx(pendingHoverRef.current);
+    });
+  }
 
   const width = 600;
   const height = 96;
@@ -61,7 +80,7 @@ export function TerrainCrossSectionPanel({
           {profile && (
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px] tabular-nums ml-1">
               <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-sky-300">
-                {profile.totalDistanceM.toFixed(1)} m
+                {profile.totalDistanceM.toFixed(2)} m
               </span>
               <span
                 className={`px-1.5 py-0.5 rounded bg-white/5 border border-white/10 ${
@@ -79,7 +98,7 @@ export function TerrainCrossSectionPanel({
                       : 'text-[#ff8b86]'
                 }`}
               >
-                {profile.safeClearancePct.toFixed(0)}% Safe Clearance
+                {profile.safeClearancePct.toFixed(1)}% Safe Clearance
               </span>
             </div>
           )}
@@ -126,7 +145,7 @@ export function TerrainCrossSectionPanel({
                 <svg
                   viewBox={`0 0 ${width} ${height}`}
                   className="w-full h-24 rounded-[4px] bg-[#090b0f] border border-white/10"
-                  onMouseLeave={() => setHoverIdx(null)}
+                  onMouseLeave={() => scheduleHoverIdx(null)}
                 >
                   {/* Baseline 0m */}
                   <line
@@ -175,7 +194,7 @@ export function TerrainCrossSectionPanel({
                     return (
                       <g
                         key={`pt_${idx}`}
-                        onMouseEnter={() => setHoverIdx(idx)}
+                        onMouseEnter={() => scheduleHoverIdx(idx)}
                         className="cursor-crosshair"
                       >
                         {s.boulderSpikeM > 0 && (
@@ -228,7 +247,7 @@ export function TerrainCrossSectionPanel({
                 {hoveredSample && (
                   <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-300 tabular-nums">
                     <span>
-                      @{hoveredSample.distM.toFixed(1)} m · Relief{' '}
+                      @{hoveredSample.distM.toFixed(2)} m · Relief{' '}
                       {hoveredSample.reliefM >= 0 ? '+' : ''}
                       {hoveredSample.reliefM.toFixed(2)} m
                     </span>

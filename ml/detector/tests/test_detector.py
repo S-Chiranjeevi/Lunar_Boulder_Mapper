@@ -431,6 +431,61 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
         self.assertEqual(summary["map50_95"], 0.54)
         self.assertEqual(summary["optimal_confidence_threshold"], 0.42)
 
+        # Verify model_metadata.json optimal F1 threshold lookup, thin-strip NoData=0 exclusion,
+        # and predict_batch mixed-shape fallback
+        import json as _json
+        from ml.detector.inference import (
+            _UltralyticsTilePredictor,
+            resolve_calibrated_confidence_threshold,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wdir = Path(tmp) / "weights"
+            wdir.mkdir(parents=True)
+            wpath = wdir / "best.pt"
+            wpath.write_text("stub", encoding="utf-8")
+            (Path(tmp) / "model_metadata.json").write_text(
+                _json.dumps({"optimal_confidence_threshold": 0.37}),
+                encoding="utf-8",
+            )
+            self.assertEqual(resolve_calibrated_confidence_threshold(wpath), 0.37)
+
+        # Thin NAC strip (<4% non-zero) on zero border should exclude zero border before percentile scaling
+        strip = np.zeros((100, 100), dtype=np.float32)
+        strip[:, 48:51] = np.linspace(1000.0, 2000.0, 100, dtype=np.float32)[:, None]
+        strip_rgb = _to_uint8_rgb(Image.fromarray(strip, mode="F"))
+        self.assertEqual(int(strip_rgb[0, 0, 0]), 0)
+        self.assertTrue(int(strip_rgb[95, 49, 0]) > int(strip_rgb[5, 49, 0]))
+
+        class _EmptyBoxes:
+            xyxy: list[object] = []
+
+            def __len__(self) -> int:
+                return 0
+
+        class _EmptyResult:
+            boxes = _EmptyBoxes()
+
+        class _MixedShapeYOLO:
+            def __init__(self) -> None:
+                self.sources: list[str] = []
+
+            def predict(self, source, **kwargs):  # type: ignore[no-untyped-def]
+                if isinstance(source, list):
+                    self.sources.append("batch_err")
+                    raise RuntimeError("heterogeneous tile shape")
+                self.sources.append("single")
+                return [_EmptyResult()]
+
+        mixed_pred = _UltralyticsTilePredictor(Path("mixed.pt"))
+        fake_mixed = _MixedShapeYOLO()
+        mixed_pred._model = fake_mixed
+        mixed_cfg = DetectorConfig(weights_path=None, model_version="mixed")
+        mixed_tiles = [np.zeros((32, 32, 3), dtype=np.uint8), np.zeros((32, 24, 3), dtype=np.uint8)]
+        fallback_out = mixed_pred.predict_batch(mixed_tiles, mixed_cfg)
+        self.assertEqual(len(fallback_out), 2)
+        self.assertEqual(fake_mixed.sources, ["batch_err", "single", "single"])
+
 
 if __name__ == "__main__":
     unittest.main()
