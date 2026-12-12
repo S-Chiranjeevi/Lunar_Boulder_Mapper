@@ -6,6 +6,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -139,6 +140,16 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if detector is None and resolved_weights and Path(resolved_weights).is_file():
+            def _warmup() -> None:
+                try:
+                    from moonsafe.detect import warmup_detector
+
+                    warmup_detector(resolved_weights)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_warmup, name="moonsafe-warmup", daemon=True).start()
         try:
             yield
         finally:

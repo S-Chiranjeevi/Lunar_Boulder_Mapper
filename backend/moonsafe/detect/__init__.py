@@ -5,10 +5,30 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
-from ml.detector.inference import detect_boulders as _run_yolo
+from ml.detector.inference import detect_boulders as _run_yolo, warmup_model as _warmup_yolo
 
 
 MODEL_VERSION = "yolov8n-lunar-boulder-100pct-v2"
+
+
+def warmup_detector(weights_path: str | Path | None = None) -> bool:
+    """Pre-load YOLO weights in memory if configured and present on disk."""
+    if weights_path is None:
+        return False
+    return _warmup_yolo(weights_path)
+
+
+def _adaptive_tile_size(image_metadata: Mapping[str, Any] | None) -> int:
+    if not image_metadata:
+        return 640
+    w = int(image_metadata.get("width_px") or 0)
+    h = int(image_metadata.get("height_px") or 0)
+    max_dim = max(w, h)
+    if max_dim >= 2200:
+        return 1024
+    if max_dim >= 1200:
+        return 800
+    return 640
 
 
 def detect_boulders(
@@ -28,11 +48,9 @@ def detect_boulders(
     config_options.setdefault("model_version", MODEL_VERSION)
     config_options.setdefault("slicing_backend", "builtin")
     config_options.setdefault("device", "cpu")
-    config_options.setdefault("tile_size", 640)
-    config_options.setdefault("tile_overlap_ratio", 0.15)
-    if "image_size" not in config_options:
-        tile_sz = config_options.get("tile_size")
-        config_options["image_size"] = int(tile_sz) if isinstance(tile_sz, int) else 640
+    config_options.setdefault("tile_size", _adaptive_tile_size(image_metadata))
+    config_options.setdefault("tile_overlap_ratio", 0.12)
+    config_options.setdefault("image_size", 640)
 
     return _run_yolo(
         image_path,
@@ -42,4 +60,4 @@ def detect_boulders(
     )
 
 
-__all__ = ["MODEL_VERSION", "detect_boulders"]
+__all__ = ["MODEL_VERSION", "detect_boulders", "warmup_detector"]
