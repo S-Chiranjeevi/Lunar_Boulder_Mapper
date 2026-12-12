@@ -1079,15 +1079,15 @@ export function App() {
   return (
     <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#070d19] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar */}
-      <header className="min-h-14 shrink-0 px-3 sm:px-5 border-b border-slate-800/80 bg-[#0a1222]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="min-h-16 shrink-0 px-3.5 sm:px-6 border-b border-slate-800/80 bg-[#0a1222]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setShowCover(true)}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-200 hover:text-white px-2.5 py-1.5 rounded-lg hover:bg-white/10 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 text-base font-semibold text-slate-100 hover:text-white px-3 py-2 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
           >
             <span>Cover</span>
-            <ChevronDown className="w-4 h-4 text-slate-400" />
+            <ChevronDown className="w-4 h-4 text-slate-300" />
           </button>
 
           <button
@@ -1096,7 +1096,7 @@ export function App() {
               setRailVisible(true);
               setHudTab('overview');
             }}
-            className="hidden sm:inline-flex text-sm font-medium text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg hover:bg-white/10 cursor-pointer shrink-0"
+            className="hidden sm:inline-flex text-base font-medium text-slate-200 hover:text-white px-3 py-2 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
           >
             Overview
           </button>
@@ -1109,7 +1109,7 @@ export function App() {
               }
               setViewMode((prev) => (prev === 'rover_monitor' ? '3d_orbit' : 'rover_monitor'));
             }}
-            className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors cursor-pointer shrink-0 ${
+            className={`hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-base font-medium border transition-colors cursor-pointer shrink-0 ${
               viewMode === 'rover_monitor'
                 ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
                 : 'bg-[#0c162b] border-slate-700/70 text-sky-300 hover:border-sky-400/50'
@@ -1117,24 +1117,24 @@ export function App() {
             title="Live mobile camera pothole scan & gyroscope tilt guard"
             aria-label="Rover Live"
           >
-            <Compass className="w-4 h-4" />
+            <Compass className="w-5 h-5" />
             <span className="hidden lg:inline">Rover</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0c162b] border border-slate-700/70 text-sm text-slate-200 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0c162b] border border-slate-700/70 text-base text-slate-100 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
-            <Search className="w-4 h-4 text-sky-400" />
-            <span className="hidden sm:inline">Search</span>
-            <kbd className="hidden md:inline-block font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+            <Search className="w-5 h-5 text-sky-400" />
+            <span className="hidden sm:inline font-medium">Search</span>
+            <kbd className="hidden md:inline-block font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-200">
               Ctrl+K
             </kbd>
           </button>
 
-          <div className="hidden xl:flex items-center gap-2 pl-2 font-mono text-xs text-slate-400 tabular-nums whitespace-nowrap">
+          <div className="hidden xl:flex items-center gap-2 pl-2 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
             <span>{gsdDisplay} M/PX</span>
             <span className="text-slate-700">|</span>
             <span className="text-sky-300 font-semibold">{filteredDetections.length} ROCKS</span>
@@ -1142,28 +1142,28 @@ export function App() {
         </div>
 
         {/* Center Brand */}
-        <div className="hidden md:flex items-center gap-2.5 text-base tracking-tight text-white font-bold whitespace-nowrap shrink-0">
-          <span className="w-7 h-7 rounded-lg border border-sky-400/45 bg-sky-500/15 flex items-center justify-center">
-            <Globe className="w-4 h-4 text-sky-400" />
+        <div className="hidden md:flex items-center gap-2.5 text-lg tracking-tight text-white font-bold whitespace-nowrap shrink-0">
+          <span className="w-8 h-8 rounded-xl border border-sky-400/45 bg-sky-500/15 flex items-center justify-center">
+            <Globe className="w-5 h-5 text-sky-400" />
           </span>
           <span>
             MoonSafe <span className="text-slate-500 font-normal">//</span>{' '}
-            <span className="text-slate-300 font-mono text-xs">LRO NAC</span>
+            <span className="text-slate-300 font-mono text-sm">LRO NAC</span>
           </span>
         </div>
 
         {/* Right Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden lg:inline-flex rounded-lg bg-[#070d19] border border-slate-800 p-0.5 text-xs">
+          <div className="hidden lg:inline-flex rounded-xl bg-[#070d19] border border-slate-800 p-1 text-sm">
             {(['lander', 'rover', 'custom'] as ThresholdProfile[]).map((prof) => (
               <button
                 key={prof}
                 type="button"
                 onClick={() => setSelectedProfile(prof)}
-                className={`px-3 py-1.5 rounded-md capitalize transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
                   selectedProfile === prof
                     ? 'bg-sky-500/20 text-sky-200 border border-sky-400/45 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    : 'text-slate-300 hover:text-white border border-transparent'
                 }`}
               >
                 {prof}
@@ -1174,18 +1174,18 @@ export function App() {
           <button
             type="button"
             onClick={() => setApiModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c162b] border border-slate-700/70 text-xs font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0c162b] border border-slate-700/70 text-sm font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
           >
-            <span className="hidden sm:inline text-slate-400">API</span>
+            <span className="hidden sm:inline text-slate-300">API</span>
             <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-semibold ${
                 apiConnected
                   ? 'bg-emerald-500/15 text-emerald-400'
                   : 'bg-amber-500/15 text-amber-300'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
+                className={`w-2 h-2 rounded-full ${
                   apiConnected ? 'bg-emerald-400' : 'bg-amber-400'
                 }`}
               />
@@ -1198,9 +1198,9 @@ export function App() {
             onClick={handleExportGeoJson}
             disabled={!results && !selectedImage}
             aria-label="Export GeoJSON"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c162b] border border-slate-700/70 text-sm text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0c162b] border border-slate-700/70 text-sm font-medium text-slate-100 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4 text-sky-400" />
+            <Download className="w-5 h-5 text-sky-400" />
             <span className="hidden lg:inline">Export GeoJSON</span>
           </button>
         </div>
@@ -1287,29 +1287,29 @@ export function App() {
             <div className="w-full h-full flex items-center justify-center p-4">
               <div className="ms-panel max-w-md w-full p-5 flex flex-col items-center text-center gap-3 shadow-xl">
                 <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <Mountain className="w-5 h-5 text-sky-300" />
+                  <Mountain className="w-7 h-7 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold text-white">No Terrain Raster Loaded</h3>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <h3 className="text-lg font-semibold text-white">No Terrain Raster Loaded</h3>
+                  <p className="text-sm text-slate-300 mt-1">
                     Upload an LRO NAC image or capture from camera to inspect 3D surface relief.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
                     }}
-                    className="ms-btn-primary text-xs px-4 py-2"
+                    className="ms-btn-primary text-sm font-semibold px-5 py-3 rounded-xl"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('3d_orbit')}
-                    className="ms-btn-secondary text-xs px-4 py-2"
+                    className="ms-btn-secondary text-sm font-medium px-5 py-3 rounded-xl"
                   >
                     3D Orbit Moon
                   </button>
@@ -1375,31 +1375,31 @@ export function App() {
 
           {viewMode === '2d_map' && !selectedImage && (
             <div className="w-full h-full flex items-center justify-center p-4">
-              <div className="ms-panel max-w-md w-full p-5 flex flex-col items-center text-center gap-3 shadow-xl">
-                <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <MapIcon className="w-5 h-5 text-sky-300" />
+              <div className="ms-panel max-w-md w-full p-6 flex flex-col items-center text-center gap-4 shadow-xl rounded-2xl">
+                <span className="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
+                  <MapIcon className="w-7 h-7 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold text-white">Ready to Screen Lunar Terrain</h3>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <h3 className="text-lg font-semibold text-white">Ready to Screen Lunar Terrain</h3>
+                  <p className="text-sm text-slate-300 mt-1.5 leading-relaxed">
                     Upload a lunar NAC image in the INPUT panel to detect boulders and map safe landing zones.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
                     }}
-                    className="ms-btn-primary text-xs px-4 py-2"
+                    className="ms-btn-primary text-sm font-semibold px-5 py-3 rounded-xl"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setCameraOpen(true)}
-                    className="ms-btn-secondary text-xs px-4 py-2"
+                    className="ms-btn-secondary text-sm font-medium px-5 py-3 rounded-xl"
                   >
                     Use Camera
                   </button>
