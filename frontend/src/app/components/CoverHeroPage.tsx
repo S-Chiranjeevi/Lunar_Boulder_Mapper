@@ -126,9 +126,9 @@ export function CoverHeroPage({
       {/* Navbar */}
       <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 lg:px-12 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
         {/* Logo (Left) */}
-        <div className="flex items-center gap-3.5 text-white font-bold text-3xl sm:text-4xl tracking-tight min-w-0">
-          <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500/20 border border-sky-400/50 flex items-center justify-center shrink-0 shadow-lg">
-            <InfinityIcon strokeWidth={2.2} className="w-7 h-7 sm:w-8 sm:h-8 text-sky-300" />
+        <div className="flex items-center gap-3.5 text-white font-extrabold text-4xl sm:text-5xl lg:text-[3.25rem] tracking-tight min-w-0 drop-shadow-[0_2px_16px_rgba(0,0,0,0.6)]">
+          <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-sky-500/20 border border-sky-400/50 flex items-center justify-center shrink-0 shadow-lg">
+            <InfinityIcon strokeWidth={2.4} className="w-8 h-8 sm:w-9 sm:h-9 text-sky-300" />
           </span>
           <span className="truncate">MoonSafe</span>
         </div>

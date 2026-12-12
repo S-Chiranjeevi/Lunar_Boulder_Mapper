@@ -248,7 +248,7 @@ export function TacticalDrawer({
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 flex flex-col gap-3.5 text-sm select-text">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 flex flex-col gap-4 text-base select-text">
         {/* OVERVIEW TAB */}
         {hudTab === 'overview' && (
           <>
@@ -465,13 +465,13 @@ export function TacticalDrawer({
 
         {/* INPUT TAB */}
         {hudTab === 'input' && (
-          <>
-            <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
+          <div className="flex-1 flex flex-col justify-between gap-3.5">
+            <div className="flex items-center justify-between font-mono text-xs sm:text-sm text-slate-300">
               <span>ORBITER RASTER UPLOAD</span>
               <button
                 type="button"
                 onClick={onRefreshWorkspace}
-                className="inline-flex items-center gap-1.5 text-xs hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-sm hover:text-white cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>SYNC</span>
@@ -502,13 +502,13 @@ export function TacticalDrawer({
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped) onChangePendingFile(dropped);
               }}
-              className="w-full rounded-2xl border border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 p-7 flex flex-col items-center justify-center gap-3 text-center transition-colors cursor-pointer"
+              className="w-full flex-1 min-h-[160px] rounded-2xl border-2 border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 p-8 flex flex-col items-center justify-center gap-3 text-center transition-colors cursor-pointer"
             >
-              <Upload className="w-10 h-10 text-sky-400" />
-              <span className="text-lg font-semibold text-slate-100">
+              <Upload className="w-12 h-12 text-sky-400" />
+              <span className="text-xl font-semibold text-slate-100">
                 {pendingFile ? pendingFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
               </span>
-              <span className="text-sm text-slate-300">
+              <span className="text-base text-slate-300">
                 {pendingFile
                   ? `${(pendingFile.size / 1024).toFixed(0)} KB ready to upload`
                   : 'Click to browse orbiter raster'}
@@ -519,14 +519,14 @@ export function TacticalDrawer({
               <button
                 type="button"
                 onClick={onOpenCamera}
-                className="w-full ms-btn-secondary text-base font-semibold py-4 justify-center rounded-xl"
+                className="w-full ms-btn-secondary text-lg font-semibold py-4 justify-center rounded-xl"
               >
                 <Camera className="w-6 h-6 text-sky-400" />
                 <span>Capture from Camera</span>
               </button>
             )}
 
-            <div className="flex items-center justify-between text-sm font-mono text-slate-200">
+            <div className="flex items-center justify-between text-sm sm:text-base font-mono text-slate-200">
               <button
                 type="button"
                 onClick={() => manifestInputRef.current?.click()}
@@ -553,25 +553,25 @@ export function TacticalDrawer({
             </div>
 
             {showGsdOverride && (
-              <div className="ms-well p-2.5 grid grid-cols-2 gap-2 text-[11px]">
-                <label className="flex flex-col gap-1 text-slate-400">
+              <div className="ms-well p-3 grid grid-cols-2 gap-2.5 text-xs sm:text-sm">
+                <label className="flex flex-col gap-1 text-slate-300">
                   <span>GSD (m/px)</span>
                   <input
                     type="number"
                     step="0.05"
                     value={gsdInput}
                     onChange={(e) => onChangeGsdInput(e.target.value)}
-                    className="ms-input py-1 px-2 text-xs font-mono"
+                    className="ms-input py-2 px-2.5 text-sm font-mono"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-slate-400">
+                <label className="flex flex-col gap-1 text-slate-300">
                   <span>Coverage</span>
                   <select
                     value={coverageInput}
                     onChange={(e) =>
                       onChangeCoverageInput(e.target.value as 'valid' | 'partial' | 'missing')
                     }
-                    className="ms-input py-1 px-2 text-xs font-mono"
+                    className="ms-input py-2 px-2.5 text-sm font-mono"
                   >
                     <option value="valid">valid</option>
                     <option value="partial">partial</option>
@@ -581,31 +581,31 @@ export function TacticalDrawer({
               </div>
             )}
 
-            <div className="rounded border border-emerald-500/30 bg-emerald-950/20 px-2.5 py-1.5 text-[10.5px] font-mono text-emerald-300 flex items-center justify-between gap-2">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-2.5 text-xs sm:text-sm font-mono text-emerald-300 flex items-center justify-between gap-2">
               <span className="truncate">
                 Auto-manifest: {storedManifestSourceName} ({gsdInput} m/px · {coverageInput})
               </span>
               <button
                 type="button"
                 onClick={onResetManifestTemplate}
-                className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                className="text-slate-300 hover:text-white shrink-0 cursor-pointer"
               >
                 Reset
               </button>
             </div>
 
             {uploadError && (
-              <div className="rounded border border-[#d83933]/50 bg-[#2a1211] px-2.5 py-1.5 text-[11px] text-[#ffb4b0]">
+              <div className="rounded-xl border border-[#d83933]/50 bg-[#2a1211] px-3 py-2 text-sm text-[#ffb4b0]">
                 {uploadError}
               </div>
             )}
 
-            <label className="flex flex-col gap-1 font-mono text-[10px] text-slate-400">
+            <label className="flex flex-col gap-1.5 font-mono text-xs sm:text-sm text-slate-300">
               <span>LOADED SCENES ({images.length})</span>
               <select
                 value={selectedImageId ?? ''}
                 onChange={(e) => onSelectScene(e.target.value)}
-                className="ms-input py-1.5 px-2 text-xs font-mono"
+                className="ms-input py-3 px-3 text-base font-mono"
               >
                 {images.length === 0 && <option value="">No scenes uploaded yet</option>}
                 {images.map((img) => (
@@ -621,14 +621,14 @@ export function TacticalDrawer({
                 type="button"
                 onClick={onUploadRaster}
                 disabled={!pendingFile || isUploading}
-                className="ms-btn-secondary text-base font-semibold py-3.5 rounded-xl"
+                className="ms-btn-secondary text-base font-semibold py-4 rounded-xl"
               >
                 <Upload className="w-5 h-5" />
                 <span>{isUploading ? 'Uploading…' : 'Upload Raster'}</span>
               </button>
               {jobIsRunning ? (
                 <div className="flex items-center gap-2">
-                  <div className="ms-btn-primary text-base font-semibold py-3.5 rounded-xl flex-1 opacity-90 cursor-wait">
+                  <div className="ms-btn-primary text-base font-semibold py-4 rounded-xl flex-1 opacity-90 cursor-wait">
                     <Loader2 className="w-5 h-5 animate-spin" />
                     <span>
                       {activeJob?.stage ?? 'queued'}
@@ -639,7 +639,7 @@ export function TacticalDrawer({
                     type="button"
                     onClick={onCancelScan}
                     title="Cancel scan"
-                    className="ms-btn-secondary px-3.5 py-3.5 text-base rounded-xl text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
+                    className="ms-btn-secondary px-3.5 py-4 text-base rounded-xl text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -649,14 +649,14 @@ export function TacticalDrawer({
                   type="button"
                   onClick={onRunCollectiveScan}
                   disabled={!selectedImage}
-                  className="ms-btn-primary text-base font-semibold py-3.5 rounded-xl"
+                  className="ms-btn-primary text-base font-semibold py-4 rounded-xl"
                 >
                   <Play className="w-5 h-5" />
                   <span>Run Screening</span>
                 </button>
               )}
             </div>
-          </>
+          </div>
         )}
 
         {/* THRESHOLDS TAB */}

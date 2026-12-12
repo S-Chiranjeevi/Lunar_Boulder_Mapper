@@ -1079,15 +1079,15 @@ export function App() {
   return (
     <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#070d19] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar */}
-      <header className="min-h-16 shrink-0 px-3.5 sm:px-6 border-b border-slate-800/80 bg-[#0a1222]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
+      <header className="min-h-[68px] shrink-0 px-3.5 sm:px-6 border-b border-slate-800/80 bg-[#0a1222]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setShowCover(true)}
-            className="inline-flex items-center gap-1.5 text-base font-semibold text-slate-100 hover:text-white px-3 py-2 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 text-base sm:text-lg font-semibold text-slate-100 hover:text-white px-3 py-2.5 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
           >
             <span>Cover</span>
-            <ChevronDown className="w-4 h-4 text-slate-300" />
+            <ChevronDown className="w-5 h-5 text-slate-300" />
           </button>
 
           <button
@@ -1096,7 +1096,7 @@ export function App() {
               setRailVisible(true);
               setHudTab('overview');
             }}
-            className="hidden sm:inline-flex text-base font-medium text-slate-200 hover:text-white px-3 py-2 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
+            className="hidden sm:inline-flex text-base sm:text-lg font-medium text-slate-200 hover:text-white px-3 py-2.5 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
           >
             Overview
           </button>
@@ -1109,7 +1109,7 @@ export function App() {
               }
               setViewMode((prev) => (prev === 'rover_monitor' ? '3d_orbit' : 'rover_monitor'));
             }}
-            className={`hidden sm:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-base font-medium border transition-colors cursor-pointer shrink-0 ${
+            className={`hidden sm:inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-base font-medium border transition-colors cursor-pointer shrink-0 ${
               viewMode === 'rover_monitor'
                 ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
                 : 'bg-[#0c162b] border-slate-700/70 text-sky-300 hover:border-sky-400/50'
@@ -1117,14 +1117,14 @@ export function App() {
             title="Live mobile camera pothole scan & gyroscope tilt guard"
             aria-label="Rover Live"
           >
-            <Compass className="w-5 h-5" />
+            <Compass className="w-6 h-6" />
             <span className="hidden lg:inline">Rover</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0c162b] border border-slate-700/70 text-base text-slate-100 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0c162b] border border-slate-700/70 text-base text-slate-100 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
             <Search className="w-5 h-5 text-sky-400" />
@@ -1248,14 +1248,18 @@ export function App() {
             viewMode === 'rover_monitor'
               ? 'min-h-[70dvh] h-auto overflow-hidden'
               : (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
-                ? 'h-auto py-4 overflow-visible lg:py-0 lg:h-full'
+                ? 'h-auto py-3 overflow-visible lg:py-0 lg:h-full'
                 : 'h-[48dvh] min-h-[300px] overflow-hidden lg:h-full'
           }`}
         >
           {/* Background Canvas Layer */}
           <div
-            className={`absolute inset-0 z-0 transition-all duration-200 ${
-              viewMode === '2d_map' && railVisible ? 'lg:pr-[364px]' : ''
+            className={`${
+              (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
+                ? 'relative lg:absolute lg:inset-0'
+                : 'absolute inset-0'
+            } z-0 transition-all duration-200 ${
+              viewMode === '2d_map' && railVisible ? 'lg:pr-[376px]' : ''
             }`}
           >
           {viewMode === '3d_orbit' && (
