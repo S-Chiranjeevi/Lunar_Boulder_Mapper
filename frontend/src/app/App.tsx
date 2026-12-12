@@ -52,16 +52,18 @@ import type {
   SelectedMapFeature,
   ThresholdRecalcPayload,
 } from '../features/map/types';
-import type {
-  GeminiStatus,
-  ImageMetadata,
-  JobResultsResponse,
-  JobStatusResponse,
-  LandingAdvice,
-  LandingCandidate,
-  RiskClass,
-  RiskGrid,
-  ThresholdProfile,
+import {
+  ILLUSTRATIVE_PROFILES,
+  type GeminiStatus,
+  type ImageMetadata,
+  type JobResultsResponse,
+  type JobStatusResponse,
+  type LandingAdvice,
+  type LandingCandidate,
+  type RiskClass,
+  type RiskGrid,
+  type ThresholdConfig,
+  type ThresholdProfile,
 } from './types/contracts';
 
 const TerrainContext3D = lazy(() =>
@@ -173,6 +175,96 @@ const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   brightness: 100,
   invert: false,
 };
+
+interface OverlapThresholdInputs {
+  cell_size_m: number;
+  caution_boulder_size_m: number;
+  unsafe_boulder_size_m: number;
+  caution_boulder_count: number;
+  unsafe_boulder_count: number;
+  min_valid_coverage?: number;
+  min_cell_coverage?: number;
+  min_detection_confidence?: number;
+  min_confidence?: number;
+}
+
+/**
+ * Recompute RiskGrid cell classes using full boulder bounding-box overlap with safety buffer.
+ */
+function recalculateRiskGridWithBoxOverlap(
+  baseGrid: RiskGrid,
+  detections: JobResultsResponse['detections'],
+  thresholds: OverlapThresholdInputs,
+  profile: ThresholdProfile,
+  image: ImageMetadata | null,
+): RiskGrid {
+  const minConf = thresholds.min_detection_confidence ?? thresholds.min_confidence ?? 0.25;
+  const minValidCoverage = thresholds.min_valid_coverage ?? thresholds.min_cell_coverage ?? 0.8;
+  const dets = detections.filter((d) => (d.confidence ?? 1) >= minConf);
+  const gsd = image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0 ? image.gsd_x_m_per_px : 0.5;
+  const cellSizeM = thresholds.cell_size_m || baseGrid.cell_size_m || 10;
+  const halfSpan =
+    baseGrid.coordinate_frame === 'lunar_local_m'
+      ? cellSizeM / 2
+      : Math.max(8, cellSizeM / gsd / 2);
+
+  const sceneUnresolvable =
+    image?.coverage === 'missing' ||
+    image?.coverage === 'partial' ||
+    !(image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0);
+
+  const updatedCells = baseGrid.cells.map((cell) => {
+    const cellDets = dets.filter((d) => {
+      if (baseGrid.coordinate_frame === 'lunar_local_m') {
+        const halfRock = (d.estimated_size_m ?? 1.0) / 2 + 1.0;
+        return (
+          Math.abs(d.position.x - cell.x) <= halfSpan + halfRock &&
+          Math.abs(d.position.y - cell.y) <= halfSpan + halfRock
+        );
+      }
+      const [x1, y1, x2, y2] = d.bbox_px;
+      const padPx = 6;
+      return (
+        x2 + padPx >= cell.x - halfSpan &&
+        x1 - padPx <= cell.x + halfSpan &&
+        y2 + padPx >= cell.y - halfSpan &&
+        y1 - padPx <= cell.y + halfSpan
+      );
+    });
+
+    const count = cellDets.length;
+    const maxBoulderM = cellDets.reduce((acc, d) => {
+      const sizeM =
+        typeof d.estimated_size_m === 'number'
+          ? d.estimated_size_m
+          : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsd;
+      return Math.max(acc, sizeM);
+    }, 0);
+
+    let nextClass: RiskClass = 'safe';
+    if ((sceneUnresolvable && cell.class === 'uncertain') || cell.coverage < minValidCoverage) {
+      nextClass = 'uncertain';
+    } else if (maxBoulderM >= thresholds.unsafe_boulder_size_m || count >= thresholds.unsafe_boulder_count) {
+      nextClass = 'unsafe';
+    } else if (maxBoulderM >= thresholds.caution_boulder_size_m || count >= thresholds.caution_boulder_count) {
+      nextClass = 'caution';
+    }
+
+    return {
+      ...cell,
+      class: nextClass,
+      boulder_count: count,
+      max_size_m: count > 0 ? maxBoulderM : null,
+    };
+  });
+
+  return {
+    ...baseGrid,
+    cell_size_m: thresholds.cell_size_m || baseGrid.cell_size_m,
+    threshold_profile: profile,
+    cells: updatedCells,
+  };
+}
 
 function downloadJson(filename: string, payload: unknown) {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -309,12 +401,45 @@ export function App() {
 
   const pollTimerRef = useRef<number | null>(null);
   const pollFailureCountRef = useRef(0);
+  const imagesRef = useRef<ImageMetadata[]>([]);
+  const selectedImageIdRef = useRef<string | null>(null);
+  const selectedProfileRef = useRef<ThresholdProfile>(selectedProfile);
+
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
+  useEffect(() => {
+    selectedImageIdRef.current = selectedImageId;
+  }, [selectedImageId]);
+
+  useEffect(() => {
+    selectedProfileRef.current = selectedProfile;
+  }, [selectedProfile]);
 
   const fetchResults = useCallback(async (jobId: string, showVerdict = false) => {
     try {
       const payload = await getJobResults(jobId);
       setResults(payload);
-      setOverrideGrid(null);
+      if (payload.risk_grid && payload.risk_grid.cells.length > 0) {
+        const imgId = payload.image_id ?? payload.risk_grid.image_id ?? selectedImageIdRef.current;
+        const matchedImage = imagesRef.current.find((i) => i.image_id === imgId) ?? null;
+        const profile = payload.risk_grid.threshold_profile ?? selectedProfileRef.current;
+        const fallbackThresholds: ThresholdConfig =
+          ILLUSTRATIVE_PROFILES[profile]?.defaults ?? ILLUSTRATIVE_PROFILES.lander.defaults;
+        const effectiveThresholds = payload.thresholds ?? fallbackThresholds;
+        setOverrideGrid(
+          recalculateRiskGridWithBoxOverlap(
+            payload.risk_grid,
+            payload.detections ?? [],
+            effectiveThresholds,
+            profile,
+            matchedImage,
+          ),
+        );
+      } else {
+        setOverrideGrid(null);
+      }
       setLandingAdviceOverride(null);
       if (payload.landing_advice?.joint_winner_id) {
         setSelectedCandidateId(payload.landing_advice.joint_winner_id);
@@ -844,60 +969,13 @@ export function App() {
     setThresholdSuccess(false);
     try {
       setSelectedProfile(payload.threshold_profile);
-      const t = payload.thresholds;
-      const minConf = t.min_detection_confidence ?? 0.25;
-      const dets = (results?.detections ?? []).filter((d) => (d.confidence ?? 1) >= minConf);
-      const gsd = selectedImage?.gsd_x_m_per_px ?? 0.5;
-      const halfSpan =
-        baseGrid.coordinate_frame === 'lunar_local_m'
-          ? (t.cell_size_m || baseGrid.cell_size_m || 10) / 2
-          : Math.max(8, ((t.cell_size_m || baseGrid.cell_size_m || 10) / gsd) / 2);
-
-      const updatedCells = baseGrid.cells.map((cell) => {
-        const cellDets = dets.filter((d) => {
-          const cx =
-            baseGrid.coordinate_frame === 'lunar_local_m'
-              ? d.position.x
-              : (d.bbox_px[0] + d.bbox_px[2]) / 2;
-          const cy =
-            baseGrid.coordinate_frame === 'lunar_local_m'
-              ? d.position.y
-              : (d.bbox_px[1] + d.bbox_px[3]) / 2;
-          return Math.abs(cx - cell.x) <= halfSpan && Math.abs(cy - cell.y) <= halfSpan;
-        });
-
-        const count = cellDets.length;
-        const maxBoulderM = cellDets.reduce((acc, d) => {
-          const sizeM =
-            typeof d.estimated_size_m === 'number'
-              ? d.estimated_size_m
-              : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsd;
-          return Math.max(acc, sizeM);
-        }, 0);
-
-        let nextClass: RiskClass = 'safe';
-        if (cell.coverage < t.min_valid_coverage) {
-          nextClass = 'uncertain';
-        } else if (maxBoulderM >= t.unsafe_boulder_size_m || count >= t.unsafe_boulder_count) {
-          nextClass = 'unsafe';
-        } else if (maxBoulderM >= t.caution_boulder_size_m || count >= t.caution_boulder_count) {
-          nextClass = 'caution';
-        }
-
-        return {
-          ...cell,
-          class: nextClass,
-          boulder_count: count,
-          max_size_m: count > 0 ? maxBoulderM : null,
-        };
-      });
-
-      const recalculated: RiskGrid = {
-        ...baseGrid,
-        cell_size_m: t.cell_size_m || baseGrid.cell_size_m,
-        threshold_profile: payload.threshold_profile,
-        cells: updatedCells,
-      };
+      const recalculated = recalculateRiskGridWithBoxOverlap(
+        baseGrid,
+        results?.detections ?? [],
+        payload.thresholds,
+        payload.threshold_profile,
+        selectedImage,
+      );
 
       setOverrideGrid(recalculated);
       setLandingAdviceOverride(null);

@@ -275,6 +275,44 @@ class RiskScoringTests(unittest.TestCase):
                 self.assertEqual(patched["risk_grid"]["summary"]["class_counts"]["caution"], 1)
                 self.assertEqual(patched["risk_grid"]["summary"]["class_counts"]["safe"], 3)
 
+    def test_boulder_bbox_and_safety_buffer_marks_all_touched_cells(self) -> None:
+        # 40x40 px @ 0.5 m/px => 20px cells: cell_0_0=[0,20]x[0,20], cell_1_0=[20,40]x[0,20]
+        # Boulder center at x=16 (inside cell_0_0), bbox_px=[12, 6, 20, 14] + 6px pad => x up to 26 (crosses into cell_1_0)
+        px_meta = {
+            "image_id": "nac_overlap_px",
+            "width_px": 40,
+            "height_px": 40,
+            "gsd_x_m_per_px": 0.5,
+            "gsd_y_m_per_px": 0.5,
+            "coverage": "valid",
+            "coordinate_frame": "image_px",
+            "image_to_lunar": None,
+        }
+        geo_dets = process_detections(
+            px_meta,
+            [
+                {
+                    "detection_id": "edge_boulder_px",
+                    "bbox_px": [12.0, 6.0, 20.0, 14.0],  # 4.0m boulder centered at (16, 10)
+                    "confidence": 0.92,
+                    "model_version": "yolo-test",
+                }
+            ],
+        )
+        grid_px = compute_risk_grid(px_meta, geo_dets, threshold_profile="lander")
+        by_id_px = {c["cell_id"]: c for c in grid_px["cells"]}
+        self.assertEqual(by_id_px["cell_0_0"]["class"], "unsafe")
+        self.assertEqual(by_id_px["cell_1_0"]["class"], "unsafe")
+        self.assertEqual(grid_px["summary"]["total_boulders"], 1)
+
+        # In lunar_local_m: 10m cells, boulder centered at (8.5, 5.0) with size=2.0m => half_rock = 2.0m => x up to 10.5m
+        lunar_meta = _lunar_metadata()
+        lunar_dets = [_det("edge_boulder_m", 8.5, 5.0, 2.0)]
+        grid_m = compute_risk_grid(lunar_meta, lunar_dets, threshold_profile="lander")
+        by_id_m = {c["cell_id"]: c for c in grid_m["cells"]}
+        self.assertEqual(by_id_m["cell_0_0"]["class"], "unsafe")
+        self.assertEqual(by_id_m["cell_1_0"]["class"], "unsafe")
+
 
 if __name__ == "__main__":
     unittest.main()
