@@ -18,6 +18,7 @@ if str(_BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(_BACKEND_ROOT))
 
 from moonsafe.landing import (  # noqa: E402
+    AdaptionThresholdClient,
     GeminiAdvisorError,
     GeminiLandingClient,
     GeminiNotConfiguredError,
@@ -359,6 +360,48 @@ class JointLandingAdvisorTests(unittest.TestCase):
             res = recommend_thresholds_for_vehicle("Vikram Lander", gemini_client=client)
             self.assertEqual(calls, ["key-one-exhausted", "key-two-healthy"])
             self.assertEqual(res["vehicle_name"], "Vikram Lander")
+
+    def test_adaption_threshold_client_parses_strict_json(self) -> None:
+        captured_headers: list[dict[str, str]] = []
+
+        def _transport(url, payload, headers, timeout_s):
+            captured_headers.append(dict(headers))
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "vehicle_name": "Pragyan Rover",
+                                    "vehicle_type": "rover",
+                                    "ground_clearance_m": 0.22,
+                                    "caution_boulder_size_m": 0.25,
+                                    "unsafe_boulder_size_m": 0.5,
+                                    "max_density_per_100m2": 3.5,
+                                    "min_detection_confidence": 0.25,
+                                    "cell_size_m": 5.0,
+                                    "assistant_reply": "Screening-only rover thresholds.",
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        with patch.dict(
+            os.environ,
+            {
+                "MOONSAFE_DISABLE_DOTENV": "1",
+                "ADAPTION_API_KEY": "pt_live_test_key",
+                "ADAPTION_MODEL": "deepseek-v4-flash",
+            },
+            clear=True,
+        ):
+            client = AdaptionThresholdClient(transport=_transport)
+            raw = client.recommend_vehicle_thresholds("Pragyan Rover")
+            self.assertEqual(raw["vehicle_type"], "rover")
+            self.assertEqual(client.model, "adaption/deepseek-v4-flash")
+            self.assertEqual(captured_headers[0]["Authorization"], "Bearer pt_live_test_key")
 
 
 if __name__ == "__main__":
