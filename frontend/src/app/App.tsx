@@ -835,14 +835,14 @@ export function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#03060c] text-[#e8eef7] select-none">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#03060c] text-[#e8eef7] select-none">
       {/* Top Orbital HUD Bar */}
-      <header className="h-12 shrink-0 px-3.5 border-b border-slate-800/80 bg-[#050912]/95 flex items-center justify-between gap-3 z-40">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="h-12 shrink-0 px-2.5 sm:px-3.5 border-b border-slate-800/80 bg-[#050912]/95 flex items-center justify-between gap-1.5 sm:gap-3 z-40">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setShowCover(true)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-200 hover:text-white px-2 py-1 rounded hover:bg-slate-800/70 cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-200 hover:text-white px-1.5 sm:px-2 py-1 rounded hover:bg-slate-800/70 cursor-pointer shrink-0"
           >
             <span>Cover</span>
             <ChevronDown className="w-3 h-3 text-slate-400" />
@@ -851,27 +851,29 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              setRailVisible(true);
+              setRailVisible((prev) => !prev);
               setHudTab('overview');
             }}
-            className="text-xs font-medium text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-slate-800/70 cursor-pointer"
+            className="text-xs font-medium text-slate-400 hover:text-white px-1.5 sm:px-2 py-1 rounded hover:bg-slate-800/70 cursor-pointer shrink-0"
           >
-            Overview
+            <span className="lg:hidden">{railVisible ? 'Hide HUD' : 'HUD'}</span>
+            <span className="hidden lg:inline">Overview</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#0a1220] border border-slate-700/70 text-xs text-slate-400 hover:border-sky-400/50 hover:text-slate-200 cursor-pointer"
+            aria-label="Search scenes"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2 py-1 rounded bg-[#0a1220] border border-slate-700/70 text-xs text-slate-400 hover:border-sky-400/50 hover:text-slate-200 cursor-pointer shrink-0"
           >
             <Search className="w-3 h-3" />
             <span className="hidden sm:inline">Search</span>
-            <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-800 text-slate-300">
+            <kbd className="hidden md:inline font-mono text-[10px] px-1 py-0.5 rounded bg-slate-800 text-slate-300">
               Ctrl+K
             </kbd>
           </button>
 
-          <div className="hidden md:flex items-center gap-2 pl-2 font-mono text-[11px] text-slate-400 tabular-nums">
+          <div className="hidden xl:flex items-center gap-2 pl-2 font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
             <span>{gsdDisplay} M/PX</span>
             <span className="text-slate-700">|</span>
             <span className="text-sky-300">{filteredDetections.length} ROCKS</span>
@@ -879,19 +881,19 @@ export function App() {
         </div>
 
         {/* Center Brand */}
-        <div className="flex items-center gap-2 font-mono text-xs tracking-[0.14em] text-slate-100 font-semibold">
+        <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px] sm:text-xs tracking-[0.12em] text-slate-100 font-semibold whitespace-nowrap shrink-0">
           <span className="w-5 h-5 rounded-full border border-sky-400/60 bg-sky-500/15 flex items-center justify-center">
             <Globe className="w-3 h-3 text-sky-400" />
           </span>
           <span>
-            MOONSAFE <span className="text-slate-500">//</span>{' '}
-            <span className="text-slate-400">LRO NAC</span>
+            MOONSAFE <span className="hidden md:inline text-slate-500">//</span>{' '}
+            <span className="hidden md:inline text-slate-400">LRO NAC</span>
           </span>
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:inline-flex rounded bg-[#0a1220] border border-slate-800 p-0.5 text-[11px]">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="hidden xl:inline-flex rounded bg-[#0a1220] border border-slate-800 p-0.5 text-[11px]">
             {(['lander', 'rover', 'custom'] as ThresholdProfile[]).map((prof) => (
               <button
                 key={prof}
@@ -911,9 +913,9 @@ export function App() {
           <button
             type="button"
             onClick={() => setApiModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0a1220] border border-slate-700/80 text-[11px] font-mono cursor-pointer hover:border-sky-400/50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0a1220] border border-slate-700/80 text-[10.5px] sm:text-[11px] font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
           >
-            <span className="text-slate-400">API</span>
+            <span className="hidden sm:inline text-slate-400">API</span>
             <span
               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                 apiConnected
@@ -934,7 +936,8 @@ export function App() {
             type="button"
             onClick={handleExportGeoJson}
             disabled={!results && !selectedImage}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0a1220] border border-slate-700/80 text-xs text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer"
+            aria-label="Export GeoJSON"
+            className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded bg-[#0a1220] border border-slate-700/80 text-xs text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-slate-400" />
             <span className="hidden lg:inline">Export GeoJSON</span>
@@ -1040,13 +1043,40 @@ export function App() {
           )}
         </div>
 
-        {/* Floating Top-Left Options: Back to Orbit, Sample Scene & 2D Overlay Controls */}
-        <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100%-380px)]">
+        {/* Floating Top-Left Options: View Switcher (mobile/tablet), Sample Scene & 2D Overlay Controls */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 lg:right-auto lg:top-3 lg:left-3 z-20 flex flex-wrap items-center gap-1.5 sm:gap-2 lg:max-w-[calc(100%-380px)]">
+          {/* Compact mobile/tablet view mode pill switcher (hidden on lg where center telemetry pill is shown) */}
+          <div className="lg:hidden ms-panel p-0.5 rounded-full border-sky-400/25 inline-flex items-center gap-0.5 font-mono text-[10px]">
+            {(
+              [
+                { id: '3d_orbit', label: 'Orbit' },
+                { id: '3d_surface', label: '3D' },
+                { id: '2d_map', label: '2D Map' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setViewMode(tab.id);
+                  if (tab.id === '2d_map') setFitSignal((n) => n + 1);
+                }}
+                className={`px-2 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                  viewMode === tab.id
+                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           {viewMode !== '3d_orbit' && (
             <button
               type="button"
               onClick={() => setViewMode('3d_orbit')}
-              className="ms-panel px-3 py-1.5 rounded-full font-mono text-[11px] text-slate-200 border-slate-700/80 hover:border-sky-400/60 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className="hidden lg:inline-flex ms-panel px-3 py-1.5 rounded-full font-mono text-[11px] text-slate-200 border-slate-700/80 hover:border-sky-400/60 hover:text-white items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3 h-3 text-slate-300" />
               <span>3D ORBIT</span>
@@ -1056,18 +1086,19 @@ export function App() {
           <button
             type="button"
             onClick={() => cycleScene(1)}
-            className="ms-panel px-3 py-1.5 rounded-full text-xs text-sky-300 border-sky-400/35 hover:border-sky-400/70 inline-flex items-center gap-1.5 cursor-pointer"
+            className="ms-panel px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs text-sky-300 border-sky-400/35 hover:border-sky-400/70 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-            <span>Try a sample scene</span>
+            <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-400" />
+            <span>Sample</span>
+            <span className="hidden sm:inline">scene</span>
           </button>
 
           {viewMode === '2d_map' && (
-            <div className="ms-panel px-1.5 py-1 rounded-full border-sky-400/25 inline-flex flex-wrap items-center gap-1 text-xs">
+            <div className="ms-panel px-1.5 py-1 rounded-full border-sky-400/25 flex items-center gap-1 text-[11px] sm:text-xs overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => setLayers((prev) => ({ ...prev, showImage: !prev.showImage }))}
-                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   layers.showImage
                     ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
                     : 'bg-transparent text-slate-400 border-transparent hover:text-slate-200'
@@ -1082,14 +1113,14 @@ export function App() {
                 onClick={() =>
                   setLayers((prev) => ({ ...prev, showDetections: !prev.showDetections }))
                 }
-                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer tabular-nums ${
+                className={`px-2 sm:px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
                   layers.showDetections
                     ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
                     : 'bg-transparent text-slate-400 border-transparent hover:text-slate-200'
                 }`}
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                <span>YOLO Detections ({filteredDetections.length})</span>
+                <span>YOLO ({filteredDetections.length})</span>
               </button>
 
               <button
@@ -1097,29 +1128,29 @@ export function App() {
                 onClick={() =>
                   setLayers((prev) => ({ ...prev, showRiskGrid: !prev.showRiskGrid }))
                 }
-                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer tabular-nums ${
+                className={`px-2 sm:px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer tabular-nums whitespace-nowrap shrink-0 ${
                   layers.showRiskGrid
                     ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
                     : 'bg-transparent text-slate-400 border-transparent hover:text-slate-200'
                 }`}
               >
                 <Grid3x3 className="w-3.5 h-3.5" />
-                <span>Hazard Grid ({activeGrid?.cells.length ?? 0})</span>
+                <span>Grid ({activeGrid?.cells.length ?? 0})</span>
               </button>
 
-              <span className="h-4 w-px bg-slate-700/80 mx-0.5" aria-hidden="true" />
+              <span className="h-4 w-px bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
 
               <button
                 type="button"
                 onClick={() => setSplitCompare((prev) => !prev)}
-                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   splitCompare
                     ? 'bg-sky-500/20 text-sky-200 border-sky-400/50'
                     : 'bg-transparent text-slate-300 border-slate-700/70 hover:border-sky-400/40'
                 }`}
               >
                 <Columns2 className="w-3.5 h-3.5" />
-                <span>Split-Compare</span>
+                <span>Split</span>
               </button>
             </div>
           )}
@@ -1199,7 +1230,7 @@ export function App() {
 
         {/* Floating Bottom-Left Navigation Guide */}
         {navGuideOpen && (
-          <div className="hidden md:flex flex-col gap-2 absolute bottom-4 left-4 z-20 w-56 ms-panel p-3 border-sky-400/25 text-[11px]">
+          <div className="hidden lg:flex flex-col gap-2 absolute bottom-4 left-4 z-20 w-56 ms-panel p-3 border-sky-400/25 text-[11px]">
             <div className="flex items-center justify-between text-sky-300 font-mono text-[10px] tracking-wider font-semibold">
               <span>NAVIGATION GUIDE</span>
               <button
@@ -1256,15 +1287,15 @@ export function App() {
           <button
             type="button"
             onClick={() => setRailVisible(true)}
-            className="absolute top-3 right-3 z-20 ms-panel px-3 py-1.5 font-mono text-xs text-sky-300 border-sky-400/40 cursor-pointer"
+            className="absolute bottom-3 right-3 lg:bottom-auto lg:top-3 z-20 ms-panel px-3 py-1.5 font-mono text-xs text-sky-300 border-sky-400/40 cursor-pointer"
           >
             &lt; HUD
           </button>
         )}
 
-        {/* Floating Right Glass HUD Panel */}
+        {/* Responsive Glass HUD Panel (Bottom sheet on mobile/portrait, Right rail on lg+ desktop) */}
         {railVisible && (
-          <aside className="absolute top-3 right-3 bottom-4 z-20 w-[348px] max-w-[calc(100vw-24px)] ms-panel border-sky-400/25 flex flex-col overflow-hidden">
+          <aside className="absolute left-2 right-2 bottom-2 top-auto max-h-[54dvh] w-auto lg:left-auto lg:top-3 lg:right-3 lg:bottom-4 lg:max-h-none lg:w-[356px] z-20 ms-panel border-sky-400/25 flex flex-col overflow-hidden">
             {/* Panel Header */}
             <div className="px-3.5 py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -1435,8 +1466,8 @@ export function App() {
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     {jobIsRunning ? (
                       <div className="flex items-center gap-1.5">
-                        <div className="ms-btn-primary text-xs py-2 flex-1 opacity-85 cursor-wait">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <div className="ms-btn-primary text-xs py-2 flex-1 opacity-85 cursor-wait whitespace-nowrap">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                           <span>
                             {activeJob?.stage ?? 'queued'}
                             {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
@@ -1446,7 +1477,7 @@ export function App() {
                           type="button"
                           onClick={handleCancelScan}
                           title="Cancel scan"
-                          className="ms-btn-secondary px-2.5 py-2 text-xs text-rose-300 border-rose-400/40 hover:bg-rose-500/15"
+                          className="ms-btn-secondary px-2.5 py-2 text-xs text-rose-300 border-rose-400/40 hover:bg-rose-500/15 shrink-0"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1455,9 +1486,9 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => void handleRunCollectiveScan()}
-                        className="ms-btn-primary text-xs py-2"
+                        className="ms-btn-primary text-xs py-2 whitespace-nowrap"
                       >
-                        <Play className="w-3.5 h-3.5" />
+                        <Play className="w-3.5 h-3.5 shrink-0" />
                         <span>RUN SCREEN</span>
                       </button>
                     )}
@@ -1671,15 +1702,15 @@ export function App() {
                       type="button"
                       onClick={() => void handleUploadRaster()}
                       disabled={!pendingFile || isUploading}
-                      className="ms-btn-secondary text-xs py-2"
+                      className="ms-btn-secondary text-xs py-2 whitespace-nowrap"
                     >
-                      <Upload className="w-3.5 h-3.5" />
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
                       <span>{isUploading ? 'Uploading…' : 'Upload Raster'}</span>
                     </button>
                     {jobIsRunning ? (
                       <div className="flex items-center gap-1.5">
-                        <div className="ms-btn-primary text-xs py-2 flex-1 opacity-85 cursor-wait">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <div className="ms-btn-primary text-xs py-2 flex-1 opacity-85 cursor-wait whitespace-nowrap">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                           <span>
                             {activeJob?.stage ?? 'queued'}
                             {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
@@ -1689,7 +1720,7 @@ export function App() {
                           type="button"
                           onClick={handleCancelScan}
                           title="Cancel scan"
-                          className="ms-btn-secondary px-2.5 py-2 text-xs text-rose-300 border-rose-400/40 hover:bg-rose-500/15"
+                          className="ms-btn-secondary px-2.5 py-2 text-xs text-rose-300 border-rose-400/40 hover:bg-rose-500/15 shrink-0"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1699,9 +1730,9 @@ export function App() {
                         type="button"
                         onClick={() => void handleRunCollectiveScan()}
                         disabled={!selectedImage}
-                        className="ms-btn-primary text-xs py-2"
+                        className="ms-btn-primary text-xs py-2 whitespace-nowrap"
                       >
-                        <Play className="w-3.5 h-3.5" />
+                        <Play className="w-3.5 h-3.5 shrink-0" />
                         <span>Run Screening</span>
                       </button>
                     )}

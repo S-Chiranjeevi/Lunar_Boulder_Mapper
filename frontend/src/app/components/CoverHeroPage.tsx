@@ -76,7 +76,7 @@ export function CoverHeroPage({
   ];
 
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-[#04070d]">
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#04070d]">
       {/* Reaching Hand Backdrop Video */}
       <video
         autoPlay
