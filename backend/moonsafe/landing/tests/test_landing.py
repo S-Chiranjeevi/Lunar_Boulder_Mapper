@@ -24,6 +24,7 @@ from moonsafe.landing import (  # noqa: E402
     analyze_joint_landing_zones,
     extract_ml_landing_candidates,
     fuse_ml_and_gemini_decisions,
+    recommend_thresholds_for_vehicle,
     render_landing_briefing_png,
 )
 
@@ -279,6 +280,37 @@ class JointLandingAdvisorTests(unittest.TestCase):
             )
             with self.assertRaises(GeminiAdvisorError):
                 bad_client.evaluate_candidates(png_bytes, _sample_metadata(), ml["candidates"])
+
+    def test_recommend_thresholds_for_vehicle_clamps_and_derives_counts(self) -> None:
+        mock_payload = {
+            "vehicle_name": "Pragyan Rover (Chandrayaan-3)",
+            "vehicle_type": "rover",
+            "ground_clearance_m": 0.12,
+            "caution_boulder_size_m": 0.28,
+            "unsafe_boulder_size_m": 0.55,
+            "max_density_per_100m2": 4.0,
+            "min_detection_confidence": 0.35,
+            "cell_size_m": 5.0,
+            "assistant_reply": "Pragyan has ~0.12m clearance; cap safe boulders at 0.28m (unvalidated aid).",
+        }
+        client = GeminiLandingClient(
+            api_key="test-key",
+            model="gemini-2.5-flash",
+            transport=_fake_gemini_transport(mock_payload),
+        )
+        res = recommend_thresholds_for_vehicle(
+            "Pragyan Rover",
+            history=[{"role": "user", "content": "Looking at south pole"}],
+            gemini_client=client,
+        )
+        self.assertTrue(res["screening_only"])
+        self.assertFalse(res["validated"])
+        self.assertEqual(res["vehicle_type"], "rover")
+        rec = res["recommended_thresholds"]
+        self.assertEqual(rec["caution_boulder_size_m"], 0.28)
+        self.assertEqual(rec["unsafe_boulder_size_m"], 0.55)
+        self.assertEqual(rec["min_detection_confidence"], 0.35)
+        self.assertEqual(rec["unsafe_boulder_count"], 1)
 
 
 if __name__ == "__main__":

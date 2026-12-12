@@ -648,6 +648,45 @@ class GeminiLandingClient:
     def model(self) -> str:
         return self._last_used_model
 
+    def _post_structured(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        required_list_key: str | None = "candidates",
+    ) -> dict[str, Any]:
+        api_key = resolve_gemini_api_key(self._explicit_key)
+        if not api_key:
+            raise GeminiNotConfiguredError(
+                "Gemini API key is not configured. Set GEMINI_API_KEY in .env "
+                "or supply a key in the UI."
+            )
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        }
+        models_to_try = [self._model] + [
+            m for m in _FALLBACK_GEMINI_MODELS if m != self._model
+        ]
+        last_exc: GeminiAdvisorError | None = None
+        for idx, candidate_model in enumerate(models_to_try):
+            url = f"{_GEMINI_API_BASE}/{candidate_model}:generateContent"
+            try:
+                raw_response = self._transport(url, payload, headers, self._timeout_s)
+                self._last_used_model = candidate_model
+                return _parse_gemini_structured_response(
+                    raw_response,
+                    required_list_key=required_list_key,
+                )
+            except GeminiAdvisorError as exc:
+                last_exc = exc
+                if exc.upstream_status in {404, 429, 500, 503, 504} and idx < len(models_to_try) - 1:
+                    time.sleep(0.4)
+                    continue
+                raise
+
+        assert last_exc is not None
+        raise last_exc
+
     def evaluate_candidates(
         self,
         briefing_png: bytes,
@@ -656,13 +695,6 @@ class GeminiLandingClient:
         *,
         mime_type: str = "image/png",
     ) -> dict[str, Any]:
-        api_key = resolve_gemini_api_key(self._explicit_key)
-        if not api_key:
-            raise GeminiNotConfiguredError(
-                "Gemini API key is not configured. Set GEMINI_API_KEY in .env "
-                "or supply a key in the UI."
-            )
-
         prompt = _build_gemini_prompt(image_metadata, candidates)
         payload = {
             "contents": [
@@ -685,33 +717,36 @@ class GeminiLandingClient:
                 "responseSchema": _GEMINI_RESPONSE_SCHEMA,
             },
         }
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
+        return self._post_structured(payload)
+
+    def recommend_vehicle_thresholds(
+        self,
+        vehicle_query: str,
+        *,
+        history: Sequence[Mapping[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        prompt = _build_threshold_advisor_prompt(vehicle_query, history=history)
+        payload = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [{"text": prompt}],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.15,
+                "responseMimeType": "application/json",
+                "responseSchema": _THRESHOLD_RECOMMEND_SCHEMA,
+            },
         }
-
-        models_to_try = [self._model] + [
-            m for m in _FALLBACK_GEMINI_MODELS if m != self._model
-        ]
-        last_exc: GeminiAdvisorError | None = None
-        for idx, candidate_model in enumerate(models_to_try):
-            url = f"{_GEMINI_API_BASE}/{candidate_model}:generateContent"
-            try:
-                raw_response = self._transport(url, payload, headers, self._timeout_s)
-                self._last_used_model = candidate_model
-                return _parse_gemini_structured_response(raw_response)
-            except GeminiAdvisorError as exc:
-                last_exc = exc
-                if exc.upstream_status in {404, 429, 500, 503, 504} and idx < len(models_to_try) - 1:
-                    time.sleep(0.4)
-                    continue
-                raise
-
-        assert last_exc is not None
-        raise last_exc
+        return self._post_structured(payload, required_list_key=None)
 
 
-def _parse_gemini_structured_response(raw: Mapping[str, Any]) -> dict[str, Any]:
+def _parse_gemini_structured_response(
+    raw: Mapping[str, Any],
+    *,
+    required_list_key: str | None = "candidates",
+) -> dict[str, Any]:
     candidates = raw.get("candidates")
     if not isinstance(candidates, Sequence) or not candidates:
         raise GeminiAdvisorError("Gemini response did not include any generation candidates.")
@@ -732,8 +767,10 @@ def _parse_gemini_structured_response(raw: Mapping[str, Any]) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise GeminiAdvisorError(f"Gemini output was not valid JSON: {exc}") from exc
 
-    if not isinstance(parsed, Mapping) or not isinstance(parsed.get("candidates"), list):
-        raise GeminiAdvisorError("Gemini output JSON lacked a 'candidates' list.")
+    if not isinstance(parsed, Mapping):
+        raise GeminiAdvisorError("Gemini output JSON must be an object.")
+    if required_list_key is not None and not isinstance(parsed.get(required_list_key), list):
+        raise GeminiAdvisorError(f"Gemini output JSON lacked a {required_list_key!r} list.")
     return dict(parsed)
 
 
@@ -915,3 +952,118 @@ def analyze_joint_landing_zones(
         ml_weight=ml_weight,
         model_used=client.model,
     )
+
+
+_THRESHOLD_RECOMMEND_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "vehicle_name": {"type": "STRING"},
+        "vehicle_type": {"type": "STRING", "enum": ["lander", "rover"]},
+        "ground_clearance_m": {"type": "NUMBER"},
+        "caution_boulder_size_m": {"type": "NUMBER"},
+        "unsafe_boulder_size_m": {"type": "NUMBER"},
+        "max_density_per_100m2": {"type": "NUMBER"},
+        "min_detection_confidence": {"type": "NUMBER"},
+        "cell_size_m": {"type": "NUMBER"},
+        "assistant_reply": {"type": "STRING"},
+    },
+    "required": [
+        "vehicle_name",
+        "vehicle_type",
+        "ground_clearance_m",
+        "caution_boulder_size_m",
+        "unsafe_boulder_size_m",
+        "max_density_per_100m2",
+        "min_detection_confidence",
+        "cell_size_m",
+        "assistant_reply",
+    ],
+}
+
+
+def _build_threshold_advisor_prompt(
+    vehicle_query: str,
+    *,
+    history: Sequence[Mapping[str, str]] | None = None,
+) -> str:
+    history_block = ""
+    if history:
+        recent = [
+            f"{m.get('role', 'user')}: {m.get('content', '').strip()}"
+            for m in list(history)[-6:]
+            if isinstance(m, Mapping) and str(m.get("content", "")).strip()
+        ]
+        if recent:
+            history_block = "Recent conversation:\n" + "\n".join(recent) + "\n\n"
+
+    return (
+        "You are MoonSafe's Planetary Landing & Traverse Threshold Engineer.\n"
+        "The user will enter a specific lunar/planetary lander or rover model (or ask a follow-up question "
+        "about terrain tolerances) and needs concrete MoonSafe RiskGrid boulder threshold values.\n\n"
+        "Return strict JSON matching the schema:\n"
+        "- vehicle_name: recognized spacecraft/rover name (e.g. 'Chandrayaan-3 Vikram Lander', 'Pragyan Rover').\n"
+        "- vehicle_type: 'lander' or 'rover'.\n"
+        "- ground_clearance_m: realistic belly clearance / rocker-bogie step capability in meters.\n"
+        "- caution_boulder_size_m: Max Safe Boulder Size in meters [0.25..8.0] (boulders above this trigger caution).\n"
+        "- unsafe_boulder_size_m: Unsafe Boulder Size in meters [0.50..10.0], MUST be >= caution_boulder_size_m.\n"
+        "- max_density_per_100m2: Max Density per 100 m^2 [0.5..15.0] before a cell is marked unsafe.\n"
+        "- min_detection_confidence: YOLO Confidence Cutoff [0.10..0.90] (e.g. 0.25-0.45; lower for strict safety).\n"
+        "- cell_size_m: grid cell width in meters (typically 10.0 for landers, 5.0 for rovers).\n"
+        "- assistant_reply: 2-3 concise engineering sentences explaining the vehicle's physical clearance / leg span "
+        "and why these thresholds fit, explicitly noting they are unvalidated screening estimates.\n\n"
+        f"{history_block}"
+        f"User query: {vehicle_query.strip()}"
+    )
+
+
+def recommend_thresholds_for_vehicle(
+    vehicle_query: str,
+    *,
+    history: Sequence[Mapping[str, str]] | None = None,
+    gemini_client: GeminiLandingClient | None = None,
+    gemini_api_key: str | None = None,
+    gemini_model: str | None = None,
+) -> dict[str, Any]:
+    """Ask Gemini to recommend RiskGrid boulder thresholds for a rover or lander model."""
+    cleaned = vehicle_query.strip()
+    if not cleaned:
+        raise ValueError("vehicle_query must not be empty")
+
+    client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
+    raw = client.recommend_vehicle_thresholds(cleaned, history=history)
+
+    vehicle_type = str(raw.get("vehicle_type", "lander")).strip().lower()
+    if vehicle_type not in {"lander", "rover"}:
+        vehicle_type = "lander"
+
+    caution_size = round(max(0.25, min(8.0, float(raw.get("caution_boulder_size_m", 0.5)))), 2)
+    unsafe_size = round(max(caution_size, min(10.0, float(raw.get("unsafe_boulder_size_m", 1.0)))), 2)
+    unsafe_size = max(0.5, unsafe_size)
+    max_density = round(max(0.5, min(15.0, float(raw.get("max_density_per_100m2", 3.0)))), 1)
+    min_conf = round(max(0.10, min(0.90, float(raw.get("min_detection_confidence", 0.30)))), 2)
+    cell_size = round(max(2.0, min(25.0, float(raw.get("cell_size_m", 10.0 if vehicle_type == "lander" else 5.0)))), 1)
+    clearance_m = round(max(0.05, min(10.0, float(raw.get("ground_clearance_m", caution_size)))), 2)
+
+    area_ratio = max(0.01, (cell_size * cell_size) / 100.0)
+    unsafe_count = max(1, round(max_density * area_ratio))
+    caution_count = max(0, min(unsafe_count, math.ceil(unsafe_count * 0.4)))
+
+    return {
+        "screening_only": True,
+        "validated": False,
+        "gemini_model": client.model,
+        "vehicle_name": str(raw.get("vehicle_name") or cleaned),
+        "vehicle_type": vehicle_type,
+        "ground_clearance_m": clearance_m,
+        "max_density_per_100m2": max_density,
+        "assistant_reply": str(raw.get("assistant_reply") or "").strip(),
+        "recommended_thresholds": {
+            "cell_size_m": cell_size,
+            "caution_boulder_size_m": caution_size,
+            "unsafe_boulder_size_m": unsafe_size,
+            "caution_boulder_count": caution_count,
+            "unsafe_boulder_count": unsafe_count,
+            "min_valid_coverage": 0.8,
+            "min_detection_confidence": min_conf,
+        },
+    }

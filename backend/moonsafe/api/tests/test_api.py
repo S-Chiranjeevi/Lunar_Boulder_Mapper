@@ -618,6 +618,43 @@ class MoonSafeAPITests(unittest.TestCase):
             status_after = client.get(f"/api/jobs/{second_id}").json()
             self.assertEqual(status_after["stage"], "cancelled")
 
+    def test_recommend_thresholds_endpoint_with_mocked_gemini(self) -> None:
+        app = create_app(data_dir=self.data_dir / "thresh_bot", detector=StubDetector([]), risk_calculator=StubRiskGrid())
+        mock_reply = {
+            "screening_only": True,
+            "validated": False,
+            "gemini_model": "gemini-2.5-flash",
+            "vehicle_name": "Chandrayaan-3 Vikram Lander",
+            "vehicle_type": "lander",
+            "ground_clearance_m": 0.5,
+            "max_density_per_100m2": 3.0,
+            "assistant_reply": "Vikram leg clearance suggests keeping max safe boulder size <= 0.45 m.",
+            "recommended_thresholds": {
+                "cell_size_m": 10.0,
+                "caution_boulder_size_m": 0.45,
+                "unsafe_boulder_size_m": 0.9,
+                "caution_boulder_count": 2,
+                "unsafe_boulder_count": 3,
+                "min_valid_coverage": 0.8,
+                "min_detection_confidence": 0.35,
+            },
+        }
+        with unittest.mock.patch(
+            "moonsafe.landing.recommend_thresholds_for_vehicle",
+            return_value=mock_reply,
+        ) as patched:
+            with TestClient(app) as client:
+                resp = client.post(
+                    "/api/v1/thresholds/recommend",
+                    headers={"X-Gemini-Api-Key": "byok-secret"},
+                    json={"vehicle_query": "Vikram Lander"},
+                )
+                self.assertEqual(resp.status_code, 200)
+                body = resp.json()
+                self.assertEqual(body["vehicle_name"], "Chandrayaan-3 Vikram Lander")
+                self.assertEqual(body["recommended_thresholds"]["unsafe_boulder_size_m"], 0.9)
+                self.assertEqual(patched.call_args.kwargs["gemini_api_key"], "byok-secret")
+
 
 if __name__ == "__main__":
     unittest.main()

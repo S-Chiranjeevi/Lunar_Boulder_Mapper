@@ -99,6 +99,38 @@ export interface ThresholdRecalcResponse {
   recalculated_without_detection?: boolean;
 }
 
+export interface ThresholdChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ThresholdRecommendPayload {
+  vehicle_query: string;
+  history?: ThresholdChatTurn[];
+  gemini_model?: string;
+  gemini_api_key?: string;
+}
+
+export interface ThresholdRecommendResponse {
+  screening_only: boolean;
+  validated: boolean;
+  gemini_model: string;
+  vehicle_name: string;
+  vehicle_type: 'lander' | 'rover';
+  ground_clearance_m: number;
+  max_density_per_100m2: number;
+  assistant_reply: string;
+  recommended_thresholds: {
+    cell_size_m: number;
+    caution_boulder_size_m: number;
+    unsafe_boulder_size_m: number;
+    caution_boulder_count: number;
+    unsafe_boulder_count: number;
+    min_valid_coverage: number;
+    min_detection_confidence: number;
+  };
+}
+
 export type SelectedMapFeature =
   | { kind: 'detection'; detection: DetectionWithGeo }
   | { kind: 'risk_cell'; cell: RiskCellWithBounds }

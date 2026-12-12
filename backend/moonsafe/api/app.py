@@ -30,11 +30,12 @@ from .adapters import (
     LandingAdvisorPort,
     RiskGridPort,
 )
-from .errors import MoonSafeAPIError, UnsupportedImageryError
+from .errors import GeminiAdvisorError, GeminiNotConfiguredError, MoonSafeAPIError, UnsupportedImageryError
 from .runner import JobRunner
 from .schemas import (
     CreateJobRequest,
     LandingAdvisoryRequest,
+    ThresholdRecommendRequest,
     ThresholdUpdateRequest,
     build_units_summary,
     format_image_response,
@@ -386,6 +387,40 @@ def create_app(
         from moonsafe.landing import gemini_status_summary
 
         return gemini_status_summary()
+
+    @app.post("/api/v1/thresholds/recommend", include_in_schema=False)
+    @app.post("/api/thresholds/recommend")
+    def recommend_thresholds(
+        request: ThresholdRecommendRequest,
+        x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-Api-Key"),
+    ) -> dict[str, Any]:
+        from moonsafe.landing import (
+            GeminiAdvisorError as LandingAdvisorError,
+            GeminiNotConfiguredError as LandingNotConfiguredError,
+            recommend_thresholds_for_vehicle,
+        )
+
+        effective_key = (
+            x_gemini_api_key.strip()
+            if isinstance(x_gemini_api_key, str) and x_gemini_api_key.strip()
+            else request.gemini_api_key
+        )
+        try:
+            return recommend_thresholds_for_vehicle(
+                request.vehicle_query,
+                history=[turn.model_dump() for turn in request.history],
+                gemini_api_key=effective_key,
+                gemini_model=request.gemini_model,
+            )
+        except LandingNotConfiguredError as exc:
+            raise GeminiNotConfiguredError(str(exc)) from exc
+        except LandingAdvisorError as exc:
+            status = 401 if exc.upstream_status in {401, 403} else 502
+            raise GeminiAdvisorError(
+                str(exc),
+                status_code=status,
+                details={"upstream_status": exc.upstream_status},
+            ) from exc
 
     @app.post("/api/v1/jobs/{job_id}/landing-advice", include_in_schema=False)
     @app.post("/api/jobs/{job_id}/landing-advice")
