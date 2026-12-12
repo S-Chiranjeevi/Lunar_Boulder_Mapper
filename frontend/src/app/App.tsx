@@ -38,6 +38,7 @@ import {
 import { ApiConfigModal } from './components/ApiConfigModal';
 import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { CoverHeroPage } from './components/CoverHeroPage';
+import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import {
   fetchGeminiStatus,
   InspectionPanel,
@@ -1881,6 +1882,8 @@ export function App() {
           setUploadError(null);
         }}
       />
+
+      <PwaInstallPrompt />
     </div>
   );
 }
