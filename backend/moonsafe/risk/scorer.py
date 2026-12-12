@@ -247,31 +247,38 @@ def compute_risk_grid(
     ix_range = grid_index_range(min_x, max_x, step_x)
     iy_range = grid_index_range(min_y, max_y, step_y)
 
-    # Index detections into grid cells using the grid's active coordinate frame.
+    # Index detections into every grid cell overlapped by the boulder's padded bounding box.
     cell_detections: dict[tuple[int, int], list[Mapping[str, Any]]] = defaultdict(list)
     for det in detections:
         pos = det.get("position") or {}
         det_frame = pos.get("frame")
         if grid_frame == "lunar_local_m" and det_frame == "lunar_local_m":
             dx, dy = float(pos["x"]), float(pos["y"])
+            est_size = det.get("estimated_size_m")
+            half_rock = ((float(est_size) if est_size is not None else 1.0) * 0.5) + 1.0
+            bx0, by0, bx1, by1 = dx - half_rock, dy - half_rock, dx + half_rock, dy + half_rock
         else:
             bbox = det.get("bbox_px")
-            if det_frame == "image_px" and "x" in pos and "y" in pos:
+            pad_px = 6.0
+            if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+                x_min = min(float(bbox[0]), float(bbox[2]))
+                y_min = min(float(bbox[1]), float(bbox[3]))
+                x_max = max(float(bbox[0]), float(bbox[2]))
+                y_max = max(float(bbox[1]), float(bbox[3]))
+                bx0, by0, bx1, by1 = x_min - pad_px, y_min - pad_px, x_max + pad_px, y_max + pad_px
+            elif det_frame == "image_px" and "x" in pos and "y" in pos:
                 dx, dy = float(pos["x"]), float(pos["y"])
-            elif isinstance(bbox, (list, tuple)) and len(bbox) == 4:
-                dx = 0.5 * (float(bbox[0]) + float(bbox[2]))
-                dy = 0.5 * (float(bbox[1]) + float(bbox[3]))
+                bx0, by0, bx1, by1 = dx - pad_px, dy - pad_px, dx + pad_px, dy + pad_px
             else:
                 raise RiskGridError(f"Detection {det.get('detection_id')!r} has no usable position or bbox_px")
 
-        ix = math.floor(dx / step_x)
-        iy = math.floor(dy / step_y)
-        # Clamp upper boundary points onto the last cell index.
-        if ix >= ix_range.stop and math.isclose(dx, ix_range.stop * step_x, rel_tol=1e-9, abs_tol=1e-9):
-            ix = ix_range.stop - 1
-        if iy >= iy_range.stop and math.isclose(dy, iy_range.stop * step_y, rel_tol=1e-9, abs_tol=1e-9):
-            iy = iy_range.stop - 1
-        cell_detections[(ix, iy)].append(det)
+        ix_start = max(ix_range.start, math.floor(bx0 / step_x))
+        ix_stop = min(ix_range.stop - 1, math.floor(bx1 / step_x))
+        iy_start = max(iy_range.start, math.floor(by0 / step_y))
+        iy_stop = min(iy_range.stop - 1, math.floor(by1 / step_y))
+        for iy in range(iy_start, iy_stop + 1):
+            for ix in range(ix_start, ix_stop + 1):
+                cell_detections[(ix, iy)].append(det)
 
     image_coverage_state = image_metadata.get("coverage", "missing")
     min_resolvable_m = (
