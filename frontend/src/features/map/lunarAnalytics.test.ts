@@ -172,3 +172,62 @@ test('computeDivertCorridors calculates ΔR, heading, Δv, and landmark lock to 
   assert.ok(corridors[0].headingDeg >= 0 && corridors[0].headingDeg < 360);
   assert.ok(corridors[0].landmarkLock.includes('ROCK-0001'));
 });
+
+test('clamps cross-section endpoints, shadows, and divert targets strictly inside raster bounds', () => {
+  const profile = computeCrossSectionProfile(
+    [250, -40],
+    [-30, 260],
+    META,
+    'image_px',
+    null,
+    null,
+    [],
+    null,
+    60,
+  );
+  assert.deepEqual(profile.pointA, [200, 0]);
+  assert.deepEqual(profile.pointB, [0, 200]);
+
+  const edgeDet = [
+    {
+      detection_id: 'edge_boulder',
+      bbox_px: [2, 2, 8, 8] as [number, number, number, number],
+      estimated_size_m: 4.0,
+    },
+  ];
+  const shadows = computeBoulderShadowPolygons(edgeDet, 5, 135, META, 'image_px', null);
+  for (const [lat, lng] of shadows[0].positions) {
+    assert.ok(lat >= 0 && lat <= 200 && lng >= 0 && lng <= 200);
+  }
+
+  const outZone = {
+    id: 'LZ-1' as const,
+    rank: 'LZ-1' as const,
+    centerIx: 0,
+    centerIy: 0,
+    centerPx: [5, 5] as [number, number],
+    centerLunarM: [2.5, 2.5] as [number, number],
+    safePct: 100,
+    clearPct: 100,
+    safeCells: 9,
+    cautionCells: 0,
+    unsafeCells: 0,
+    uncertainCells: 0,
+    totalCells: 9,
+    nearestBoulderM: null,
+    nearestBoulderDistM: null,
+    score: 1000,
+    bboxPx: [0, 0, 40, 40] as [number, number, number, number],
+    bboxLunarM: [0, 0, 20, 20] as [number, number, number, number],
+    bounds: [0, 0, 40, 40] as [number, number, number, number],
+    leafletCenter: [215, -15] as [number, number],
+    leafletBounds: [
+      [160, 0],
+      [200, 40],
+    ] as [[number, number], [number, number]],
+  };
+  const corridors = computeDivertCorridors([outZone], [], META, 'image_px', null);
+  assert.equal(corridors.length, 1);
+  // 40x40 pad -> padRadius = 20 -> toLatLng must be clamped >= 20 px inside [0, 200]
+  assert.ok(corridors[0].toLatLng[0] <= 180 && corridors[0].toLatLng[1] >= 20);
+});

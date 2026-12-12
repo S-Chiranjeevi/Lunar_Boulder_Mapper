@@ -1,6 +1,8 @@
 import type { CoordinateFrame, ImageMetadata, RiskClass, RiskGrid } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  clampLatLngToImageBounds,
+  clampPxToRaster,
   imagePxToLeafletLatLng,
   invertAffine2D,
   leafletLatLngToImagePx,
@@ -143,8 +145,11 @@ export function computeCrossSectionProfile(
   const gsdY = imageMetadata.gsd_y_m_per_px && imageMetadata.gsd_y_m_per_px > 0 ? imageMetadata.gsd_y_m_per_px : gsdX;
   const avgGsd = (gsdX + gsdY) / 2;
 
-  const startM = latLngToMeters(pointA, canvasFrame, gsdX, gsdY);
-  const endM = latLngToMeters(pointB, canvasFrame, gsdX, gsdY);
+  const clampedA = clampLatLngToImageBounds(pointA, imageMetadata, canvasFrame, affine, 0);
+  const clampedB = clampLatLngToImageBounds(pointB, imageMetadata, canvasFrame, affine, 0);
+
+  const startM = latLngToMeters(clampedA, canvasFrame, gsdX, gsdY);
+  const endM = latLngToMeters(clampedB, canvasFrame, gsdX, gsdY);
   const totalDistanceM = Math.hypot(endM.x - startM.x, endM.y - startM.y);
 
   const gridFrame = riskGrid?.coordinate_frame ?? canvasFrame;
@@ -161,8 +166,8 @@ export function computeCrossSectionProfile(
 
   for (let i = 0; i < sampleCount; i += 1) {
     const t = i / (sampleCount - 1);
-    const lat = pointA[0] + t * (pointB[0] - pointA[0]);
-    const lng = pointA[1] + t * (pointB[1] - pointA[1]);
+    const lat = clampedA[0] + t * (clampedB[0] - clampedA[0]);
+    const lng = clampedA[1] + t * (clampedB[1] - clampedA[1]);
     const [px, py] = latLngToImagePx([lat, lng], imageMetadata, canvasFrame, affine);
 
     const luminance = sampleLuminanceAtPx(
@@ -218,8 +223,8 @@ export function computeCrossSectionProfile(
   const tickCount = 5;
   for (let i = 0; i < tickCount; i += 1) {
     const t = i / (tickCount - 1);
-    const lat = pointA[0] + t * (pointB[0] - pointA[0]);
-    const lng = pointA[1] + t * (pointB[1] - pointA[1]);
+    const lat = clampedA[0] + t * (clampedB[0] - clampedA[0]);
+    const lng = clampedA[1] + t * (clampedB[1] - clampedA[1]);
     ticks.push({
       position: [lat, lng],
       label: `${(t * totalDistanceM).toFixed(0)}m`,
@@ -227,8 +232,8 @@ export function computeCrossSectionProfile(
   }
 
   return {
-    pointA,
-    pointB,
+    pointA: clampedA,
+    pointB: clampedB,
     totalDistanceM,
     maxObstacleHeightM,
     safeClearancePct: (safeSamples / sampleCount) * 100,
@@ -276,12 +281,14 @@ export function computeBoulderShadowPolygons(
     const shadowLenPx = Math.min(maxShadowPx, Math.max(2, shadowLengthM / avgGsd));
 
     const tipHalf = halfSpanPx * 0.55;
-    const cornersPx: Array<[number, number]> = [
-      [cx + pxPerp * halfSpanPx, cy + pyPerp * halfSpanPx],
-      [cx - pxPerp * halfSpanPx, cy - pyPerp * halfSpanPx],
-      [cx + sx * shadowLenPx - pxPerp * tipHalf, cy + sy * shadowLenPx - pyPerp * tipHalf],
-      [cx + sx * shadowLenPx + pxPerp * tipHalf, cy + sy * shadowLenPx + pyPerp * tipHalf],
-    ];
+    const cornersPx: Array<[number, number]> = (
+      [
+        [cx + pxPerp * halfSpanPx, cy + pyPerp * halfSpanPx],
+        [cx - pxPerp * halfSpanPx, cy - pyPerp * halfSpanPx],
+        [cx + sx * shadowLenPx - pxPerp * tipHalf, cy + sy * shadowLenPx - pyPerp * tipHalf],
+        [cx + sx * shadowLenPx + pxPerp * tipHalf, cy + sy * shadowLenPx + pyPerp * tipHalf],
+      ] as Array<[number, number]>
+    ).map(([px, py]) => clampPxToRaster(px, py, imageMetadata));
 
     return {
       detectionId: det.detection_id,
@@ -589,17 +596,32 @@ export function computeDivertCorridors(
   const gsdY = imageMetadata.gsd_y_m_per_px && imageMetadata.gsd_y_m_per_px > 0 ? imageMetadata.gsd_y_m_per_px : gsdX;
   const avgGsd = (gsdX + gsdY) / 2;
 
-  const fromLatLng = imagePxToLatLng(
-    imageMetadata.width_px / 2,
-    imageMetadata.height_px / 2,
+  const fromLatLng = clampLatLngToImageBounds(
+    imagePxToLatLng(
+      imageMetadata.width_px / 2,
+      imageMetadata.height_px / 2,
+      imageMetadata,
+      canvasFrame,
+      affine,
+    ),
     imageMetadata,
     canvasFrame,
     affine,
+    0,
   );
   const fromM = latLngToMeters(fromLatLng, canvasFrame, gsdX, gsdY);
 
   return landingZones.map((zone) => {
-    const toLatLng = zone.leafletCenter;
+    const padRadiusX = Math.max(4, Math.abs(zone.bboxPx[2] - zone.bboxPx[0]) / 2);
+    const padRadiusY = Math.max(4, Math.abs(zone.bboxPx[3] - zone.bboxPx[1]) / 2);
+    const toLatLng = clampLatLngToImageBounds(
+      zone.leafletCenter,
+      imageMetadata,
+      canvasFrame,
+      affine,
+      padRadiusX,
+      padRadiusY,
+    );
     const toM = latLngToMeters(toLatLng, canvasFrame, gsdX, gsdY);
     const dEast = toM.x - fromM.x;
     const dNorth = toM.y - fromM.y;

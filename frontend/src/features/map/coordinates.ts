@@ -101,6 +101,106 @@ export function leafletLatLngToImagePx(lat: number, lng: number, heightPx: numbe
 }
 
 /**
+ * Clamp an image-pixel coordinate (px, py) strictly within [padX, width - padX] × [padY, height - padY].
+ */
+export function clampPxToRaster(
+  px: number,
+  py: number,
+  metadata: Pick<ImageMetadata, 'width_px' | 'height_px'>,
+  padX = 0,
+  padY = padX,
+): [number, number] {
+  const safePadX = Math.max(0, Math.min(metadata.width_px / 2, padX));
+  const safePadY = Math.max(0, Math.min(metadata.height_px / 2, padY));
+  return [
+    Math.max(safePadX, Math.min(metadata.width_px - safePadX, px)),
+    Math.max(safePadY, Math.min(metadata.height_px - safePadY, py)),
+  ];
+}
+
+/**
+ * Convert a Leaflet [lat, lng] into raw (unclamped) image pixel coordinates.
+ */
+export function leafletLatLngToRasterPx(
+  lat: number,
+  lng: number,
+  metadata: ImageMetadata,
+  canvasFrame: CoordinateFrame,
+  affine: LunarAffine2D | null,
+): Point2D | null {
+  if (canvasFrame === 'lunar_local_m' && affine) {
+    return invertAffine2D(affine, lng, lat);
+  }
+  return leafletLatLngToImagePx(lat, lng, metadata.height_px);
+}
+
+/**
+ * Convert an image pixel coordinate to Leaflet [lat, lng] in either display frame.
+ */
+export function rasterPxToLeafletLatLng(
+  px: number,
+  py: number,
+  metadata: ImageMetadata,
+  canvasFrame: CoordinateFrame,
+  affine: LunarAffine2D | null,
+): [number, number] {
+  if (canvasFrame === 'lunar_local_m' && affine) {
+    const pt = applyAffine2D(affine, px, py);
+    return [pt.y, pt.x];
+  }
+  return imagePxToLeafletLatLng(px, py, metadata.height_px);
+}
+
+/**
+ * Check whether a Leaflet [lat, lng] coordinate falls inside the scanned raster [0, width_px] × [0, height_px].
+ */
+export function isLatLngInsideImageBounds(
+  latLng: [number, number],
+  metadata: ImageMetadata,
+  canvasFrame: CoordinateFrame,
+  affine: LunarAffine2D | null,
+): boolean {
+  const px = leafletLatLngToRasterPx(latLng[0], latLng[1], metadata, canvasFrame, affine);
+  if (!px) return false;
+  return px.x >= 0 && px.x <= metadata.width_px && px.y >= 0 && px.y <= metadata.height_px;
+}
+
+/**
+ * Clamp a Leaflet [lat, lng] coordinate strictly within the raster boundary (with optional edge inset).
+ */
+export function clampLatLngToImageBounds(
+  latLng: [number, number],
+  metadata: ImageMetadata,
+  canvasFrame: CoordinateFrame,
+  affine: LunarAffine2D | null,
+  padX = 0,
+  padY = padX,
+): [number, number] {
+  const raw = leafletLatLngToRasterPx(latLng[0], latLng[1], metadata, canvasFrame, affine);
+  if (!raw) {
+    return rasterPxToLeafletLatLng(metadata.width_px / 2, metadata.height_px / 2, metadata, canvasFrame, affine);
+  }
+  const [cx, cy] = clampPxToRaster(raw.x, raw.y, metadata, padX, padY);
+  return rasterPxToLeafletLatLng(cx, cy, metadata, canvasFrame, affine);
+}
+
+/**
+ * Compute normalized [0..1] coordinates of a Leaflet [lat, lng] point inside imageBounds.
+ */
+export function normalizeLatLngInBounds(
+  latLng: [number, number],
+  bounds: [[number, number], [number, number]],
+): { normLat: number; normLng: number } {
+  const [[south, west], [north, east]] = bounds;
+  const spanLat = Math.max(1e-6, north - south);
+  const spanLng = Math.max(1e-6, east - west);
+  return {
+    normLat: Math.max(0, Math.min(1, (latLng[0] - south) / spanLat)),
+    normLng: Math.max(0, Math.min(1, (latLng[1] - west) / spanLng)),
+  };
+}
+
+/**
  * Convert a pixel bbox [xMin, yMin, xMax, yMax] to Leaflet bounds [[south, west], [north, east]].
  */
 export function pixelBboxToLeafletBounds(

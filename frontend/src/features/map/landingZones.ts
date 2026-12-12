@@ -1,7 +1,10 @@
 import type { CoordinateFrame, ImageMetadata, RiskGrid } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  clampLatLngToImageBounds,
+  clampPxToRaster,
   invertAffine2D,
+  resolveViewerFrame,
   riskCellToLeafletBounds,
   type LunarAffine2D,
 } from './coordinates.ts';
@@ -251,6 +254,24 @@ export function findSafeLandingZones(
       }
     }
 
+    const imgMeta = context?.imageMetadata;
+    if (imgMeta && imgMeta.width_px > 0 && imgMeta.height_px > 0) {
+      const x0 = Math.max(0, Math.min(imgMeta.width_px, Math.min(bboxPx[0], bboxPx[2])));
+      const y0 = Math.max(0, Math.min(imgMeta.height_px, Math.min(bboxPx[1], bboxPx[3])));
+      const x1 = Math.max(0, Math.min(imgMeta.width_px, Math.max(bboxPx[0], bboxPx[2])));
+      const y1 = Math.max(0, Math.min(imgMeta.height_px, Math.max(bboxPx[1], bboxPx[3])));
+      bboxPx = [x0, y0, x1, y1];
+      const padRadiusX = Math.max(4, (x1 - x0) / 2);
+      const padRadiusY = Math.max(4, (y1 - y0) / 2);
+      centerPx = clampPxToRaster(centerPx[0], centerPx[1], imgMeta, padRadiusX, padRadiusY);
+      if (affine) {
+        const cLunar = applyAffine2D(affine, centerPx[0], centerPx[1]);
+        centerLunarM = [cLunar.x, cLunar.y];
+      } else if (gridFrame !== 'lunar_local_m') {
+        centerLunarM = [centerPx[0] * gsd, centerPx[1] * gsd];
+      }
+    }
+
     let nearestBoulderM: number | null = null;
     if (detections.length > 0) {
       let minDist = Infinity;
@@ -367,6 +388,9 @@ export function recommendLandingZones(
     byCoord.set(`${item.ix}:${item.iy}`, item);
   }
 
+  const { imageBounds } = resolveViewerFrame(imageMetadata, canvasFrame);
+  const [[rSouth, rWest], [rNorth, rEast]] = imageBounds;
+
   return zones.map((zone) => {
     let minLat = Infinity;
     let maxLat = -Infinity;
@@ -392,11 +416,25 @@ export function recommendLandingZones(
       }
     }
 
+    const clampedMinLat = Math.max(rSouth, Math.min(rNorth, minLat));
+    const clampedMaxLat = Math.max(rSouth, Math.min(rNorth, maxLat));
+    const clampedMinLng = Math.max(rWest, Math.min(rEast, minLng));
+    const clampedMaxLng = Math.max(rWest, Math.min(rEast, maxLng));
+
     const leafletBounds: [[number, number], [number, number]] = [
-      [minLat, minLng],
-      [maxLat, maxLng],
+      [clampedMinLat, clampedMinLng],
+      [clampedMaxLat, clampedMaxLng],
     ];
-    const leafletCenter: [number, number] = [(minLat + maxLat) / 2, (minLng + maxLng) / 2];
+    const padRadiusX = Math.max(4, (zone.bboxPx[2] - zone.bboxPx[0]) / 2);
+    const padRadiusY = Math.max(4, (zone.bboxPx[3] - zone.bboxPx[1]) / 2);
+    const leafletCenter = clampLatLngToImageBounds(
+      [(clampedMinLat + clampedMaxLat) / 2, (clampedMinLng + clampedMaxLng) / 2],
+      imageMetadata,
+      canvasFrame,
+      affine,
+      padRadiusX,
+      padRadiusY,
+    );
 
     return {
       ...zone,
