@@ -848,7 +848,7 @@ class GeminiLandingClient:
             ],
             "generationConfig": {
                 "temperature": 0.1,
-                "maxOutputTokens": 600,
+                "maxOutputTokens": 420,
                 "responseMimeType": "application/json",
                 "responseSchema": _GEMINI_RESPONSE_SCHEMA,
             },
@@ -871,7 +871,7 @@ class GeminiLandingClient:
             ],
             "generationConfig": {
                 "temperature": 0.15,
-                "maxOutputTokens": 350,
+                "maxOutputTokens": 220,
                 "responseMimeType": "application/json",
                 "responseSchema": _THRESHOLD_RECOMMEND_SCHEMA,
             },
@@ -1249,7 +1249,7 @@ def analyze_joint_landing_zones(
         detections,
         candidates,
         image_format="JPEG",
-        max_overview_dim=512,
+        max_overview_dim=384,
     )
 
     if use_adaption_primary:
@@ -1345,9 +1345,10 @@ def _build_threshold_advisor_prompt(
     if history:
         recent = [
             f"{m.get('role', 'user')}: {m.get('content', '').strip()}"
-            for m in list(history)[-6:]
+            for m in list(history)[-2:]
             if isinstance(m, Mapping) and str(m.get("content", "")).strip()
         ]
+        recent = [turn[:400] for turn in recent]
         if recent:
             history_block = "Recent conversation:\n" + "\n".join(recent) + "\n\n"
 
