@@ -24,10 +24,10 @@ def _adaptive_tile_size(image_metadata: Mapping[str, Any] | None) -> int:
     w = int(image_metadata.get("width_px") or 0)
     h = int(image_metadata.get("height_px") or 0)
     max_dim = max(w, h)
-    if max_dim >= 2200:
-        return 1024
-    if max_dim >= 1200:
-        return 800
+    # Match the 640px training scale (1:1 pixel ratio) up to 2048px for max recall;
+    # only widen tiles on very large rasters to prevent CPU timeouts.
+    if max_dim >= 2600:
+        return 960
     return 640
 
 
@@ -49,7 +49,7 @@ def detect_boulders(
     config_options.setdefault("slicing_backend", "builtin")
     config_options.setdefault("device", "cpu")
     config_options.setdefault("tile_size", _adaptive_tile_size(image_metadata))
-    config_options.setdefault("tile_overlap_ratio", 0.12)
+    config_options.setdefault("tile_overlap_ratio", 0.15)
     config_options.setdefault("image_size", 640)
 
     return _run_yolo(
