@@ -127,7 +127,16 @@ class MoonSafeAPITests(unittest.TestCase):
         )
         env_patch.start()
         self.addCleanup(env_patch.stop)
-        for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "MOONSAFE_WEIGHTS_PATH"):
+        for key in (
+            "GEMINI_API_KEY",
+            "GEMINI_API_KEY_2",
+            "GEMINI_API_KEY_3",
+            "GEMINI_API_KEYS",
+            "GOOGLE_API_KEY",
+            "GOOGLE_API_KEY_2",
+            "GEMINI_MODEL",
+            "MOONSAFE_WEIGHTS_PATH",
+        ):
             if key in os.environ:
                 old = os.environ.pop(key)
                 self.addCleanup(lambda k=key, v=old: os.environ.__setitem__(k, v))

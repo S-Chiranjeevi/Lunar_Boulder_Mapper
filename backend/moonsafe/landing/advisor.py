@@ -8,10 +8,12 @@ landing zones. All outputs remain explicitly marked ``screening_only: true``.
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import math
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -658,8 +660,30 @@ def _default_http_post_json(
 _FALLBACK_GEMINI_MODELS = (
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
 )
+
+_CACHE_LOCK = threading.Lock()
+_EXHAUSTED_KEYS_UNTIL: dict[str, float] = {}
+_THRESHOLD_ADVISOR_CACHE: dict[str, dict[str, Any]] = {}
+_LANDING_SCREENING_CACHE: dict[str, tuple[str, dict[str, Any]]] = {}
+_KEY_COOLDOWN_S = 300.0
+
+
+def _order_keys_by_health(api_keys: Sequence[str], *, use_cooldown: bool) -> list[str]:
+    if not use_cooldown or len(api_keys) <= 1:
+        return list(api_keys)
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        healthy = [k for k in api_keys if _EXHAUSTED_KEYS_UNTIL.get(k, 0.0) <= now]
+        cooled = [k for k in api_keys if _EXHAUSTED_KEYS_UNTIL.get(k, 0.0) > now]
+    return healthy + cooled
+
+
+def _mark_key_exhausted(api_key: str, *, use_cooldown: bool) -> None:
+    if not use_cooldown:
+        return
+    with _CACHE_LOCK:
+        _EXHAUSTED_KEYS_UNTIL[api_key] = time.monotonic() + _KEY_COOLDOWN_S
 
 
 class GeminiLandingClient:
@@ -695,13 +719,15 @@ class GeminiLandingClient:
                 "Gemini API key is not configured. Set GEMINI_API_KEY in .env "
                 "or supply a key in the UI."
             )
+        use_cooldown = self._transport is _default_http_post_json
+        ordered_keys = _order_keys_by_health(api_keys, use_cooldown=use_cooldown)
         models_to_try = [self._model] + [
             m for m in _FALLBACK_GEMINI_MODELS if m != self._model
         ]
         last_exc: GeminiAdvisorError | None = None
         for model_idx, candidate_model in enumerate(models_to_try):
             url = f"{_GEMINI_API_BASE}/{candidate_model}:generateContent"
-            for key_idx, api_key in enumerate(api_keys):
+            for key_idx, api_key in enumerate(ordered_keys):
                 headers = {
                     "Content-Type": "application/json",
                     "x-goog-api-key": api_key,
@@ -715,7 +741,9 @@ class GeminiLandingClient:
                     )
                 except GeminiAdvisorError as exc:
                     last_exc = exc
-                    has_more_keys = key_idx < len(api_keys) - 1
+                    if exc.upstream_status == 429:
+                        _mark_key_exhausted(api_key, use_cooldown=use_cooldown)
+                    has_more_keys = key_idx < len(ordered_keys) - 1
                     if exc.upstream_status in {401, 403, 429, 500, 503, 504} and has_more_keys:
                         # Instantly fail over to the next configured API key on quota/auth/transient errors.
                         continue
@@ -972,6 +1000,30 @@ def analyze_joint_landing_zones(
         threshold_config=threshold_config,
     )
     candidates = ml_analysis["candidates"]
+    cache_key: str | None = None
+    if gemini_client is None and not gemini_api_key:
+        sig_payload = {
+            "image_id": image_metadata.get("image_id"),
+            "pad_diameter": ml_analysis["pad_diameter"],
+            "unit": ml_analysis["unit"],
+            "candidates": [
+                (c["candidate_id"], c["center_px"], c["ml_score"]) for c in candidates
+            ],
+        }
+        cache_key = hashlib.sha256(
+            json.dumps(sig_payload, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        with _CACHE_LOCK:
+            cached_eval = _LANDING_SCREENING_CACHE.get(cache_key)
+        if cached_eval is not None:
+            cached_model, cached_raw = cached_eval
+            return fuse_ml_and_gemini_decisions(
+                ml_analysis,
+                cached_raw,
+                ml_weight=ml_weight,
+                model_used=cached_model,
+            )
+
     client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
 
     briefing_img = render_landing_briefing_png(
@@ -987,6 +1039,11 @@ def analyze_joint_landing_zones(
         candidates,
         mime_type="image/jpeg",
     )
+    if cache_key is not None:
+        with _CACHE_LOCK:
+            if len(_LANDING_SCREENING_CACHE) >= 64:
+                _LANDING_SCREENING_CACHE.clear()
+            _LANDING_SCREENING_CACHE[cache_key] = (client.model, dict(gemini_raw))
     return fuse_ml_and_gemini_decisions(
         ml_analysis,
         gemini_raw,
@@ -1070,6 +1127,17 @@ def recommend_thresholds_for_vehicle(
     if not cleaned:
         raise ValueError("vehicle_query must not be empty")
 
+    cache_key: str | None = None
+    if gemini_client is None and not gemini_api_key and not history:
+        cache_key = cleaned.lower()
+        with _CACHE_LOCK:
+            cached = _THRESHOLD_ADVISOR_CACHE.get(cache_key)
+        if cached is not None:
+            return {
+                **cached,
+                "recommended_thresholds": dict(cached["recommended_thresholds"]),
+            }
+
     client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
     raw = client.recommend_vehicle_thresholds(cleaned, history=history)
 
@@ -1089,7 +1157,7 @@ def recommend_thresholds_for_vehicle(
     unsafe_count = max(1, round(max_density * area_ratio))
     caution_count = max(0, min(unsafe_count, math.ceil(unsafe_count * 0.4)))
 
-    return {
+    result = {
         "screening_only": True,
         "validated": False,
         "gemini_model": client.model,
@@ -1108,3 +1176,12 @@ def recommend_thresholds_for_vehicle(
             "min_detection_confidence": min_conf,
         },
     }
+    if cache_key is not None:
+        with _CACHE_LOCK:
+            if len(_THRESHOLD_ADVISOR_CACHE) >= 128:
+                _THRESHOLD_ADVISOR_CACHE.clear()
+            _THRESHOLD_ADVISOR_CACHE[cache_key] = {
+                **result,
+                "recommended_thresholds": dict(result["recommended_thresholds"]),
+            }
+    return result

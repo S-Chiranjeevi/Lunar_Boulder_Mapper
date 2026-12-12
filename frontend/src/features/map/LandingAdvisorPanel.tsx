@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  KeyRound,
   Loader2,
   ShieldAlert,
   Sparkles,
@@ -61,11 +60,6 @@ export function LandingAdvisorPanel({
   const unit: 'm' | 'px' = gsdKnown ? 'm' : 'px';
   const [padDiameter, setPadDiameter] = useState<number>(defaultPadDiameter);
   const [mlWeight, setMlWeight] = useState<number>(0.55);
-  const [geminiModel, setGeminiModel] = useState<string>(
-    geminiStatus?.default_model ?? 'gemini-3.5-flash',
-  );
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showKeyField, setShowKeyField] = useState(false);
 
   useEffect(() => {
     setPadDiameter(defaultPadDiameter);
@@ -82,8 +76,6 @@ export function LandingAdvisorPanel({
       unit,
       num_candidates: 4,
       ml_weight: Number(mlWeight.toFixed(2)),
-      gemini_model: geminiModel.trim() || undefined,
-      gemini_api_key: apiKeyInput.trim() || undefined,
     });
   }
 
@@ -96,12 +88,12 @@ export function LandingAdvisorPanel({
         </div>
         <span
           className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-            serverConfigured || apiKeyInput.trim()
+            serverConfigured
               ? 'text-[#65b995] border-[#5bb58b]/35 bg-[#5bb58b]/10'
               : 'text-[#e3b35c] border-[#dda84d]/35 bg-[#dda84d]/10'
           }`}
         >
-          {serverConfigured ? 'API ready' : apiKeyInput.trim() ? 'Session key' : 'Key needed'}
+          {serverConfigured ? 'Auto ready' : 'Server key missing'}
         </span>
       </div>
 
@@ -111,47 +103,30 @@ export function LandingAdvisorPanel({
       </p>
 
       <form onSubmit={handleSubmit} className="ms-well p-3 flex flex-col gap-2.5">
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1 text-[11px] text-[#a8a498]">
-            <span>Pad Diameter ({unit})</span>
-            <select
-              value={padDiameter}
-              onChange={(e) => setPadDiameter(Number(e.target.value))}
-              disabled={disabled || isLoading}
-              className="ms-input py-1 px-2 text-xs font-mono"
-            >
-              {gsdKnown ? (
-                <>
-                  <option value={15}>Ø 15 m</option>
-                  <option value={25}>Ø 25 m</option>
-                  <option value={50}>Ø 50 m</option>
-                  <option value={100}>Ø 100 m</option>
-                </>
-              ) : (
-                <>
-                  <option value={48}>Ø 48 px</option>
-                  <option value={96}>Ø 96 px</option>
-                  <option value={160}>Ø 160 px</option>
-                </>
-              )}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1 text-[11px] text-[#a8a498]">
-            <span>Gemini Model</span>
-            <select
-              value={geminiModel}
-              onChange={(e) => setGeminiModel(e.target.value)}
-              disabled={disabled || isLoading}
-              className="ms-input py-1 px-2 text-xs font-mono"
-            >
-              <option value="gemini-3.5-flash">gemini-3.5-flash</option>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-            </select>
-          </label>
-        </div>
+        <label className="flex flex-col gap-1 text-[11px] text-[#a8a498]">
+          <span>Pad Diameter ({unit})</span>
+          <select
+            value={padDiameter}
+            onChange={(e) => setPadDiameter(Number(e.target.value))}
+            disabled={disabled || isLoading}
+            className="ms-input py-1 px-2 text-xs font-mono"
+          >
+            {gsdKnown ? (
+              <>
+                <option value={15}>Ø 15 m</option>
+                <option value={25}>Ø 25 m</option>
+                <option value={50}>Ø 50 m</option>
+                <option value={100}>Ø 100 m</option>
+              </>
+            ) : (
+              <>
+                <option value={48}>Ø 48 px</option>
+                <option value={96}>Ø 96 px</option>
+                <option value={160}>Ø 160 px</option>
+              </>
+            )}
+          </select>
+        </label>
 
         <label className="flex flex-col gap-1 text-[11px] text-[#a8a498]">
           <div className="flex items-center justify-between font-mono tabular-nums">
@@ -170,38 +145,11 @@ export function LandingAdvisorPanel({
           />
         </label>
 
-        {(!serverConfigured || showKeyField) && (
-          <label className="flex flex-col gap-1 text-[11px] text-[#a8a498]">
-            <span className="inline-flex items-center gap-1">
-              <KeyRound className="w-3 h-3 text-[var(--ms-accent)]" />
-              Gemini API Key (memory-only for this request)
-            </span>
-            <input
-              type="password"
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="AIza..."
-              disabled={disabled || isLoading}
-              className="ms-input py-1 px-2 text-xs font-mono"
-              autoComplete="off"
-            />
-          </label>
-        )}
-
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          {serverConfigured && (
-            <button
-              type="button"
-              onClick={() => setShowKeyField((v) => !v)}
-              className="ms-btn-ghost text-[11px] px-1.5 py-0.5"
-            >
-              {showKeyField ? 'Hide key override' : 'Use custom key'}
-            </button>
-          )}
+        <div className="flex items-center justify-end gap-2 pt-0.5">
           <button
             type="submit"
             disabled={disabled || isLoading}
-            className="ms-btn-primary text-xs py-1.5 px-3 ml-auto"
+            className="ms-btn-primary text-xs py-1.5 px-3"
           >
             {isLoading ? (
               <>

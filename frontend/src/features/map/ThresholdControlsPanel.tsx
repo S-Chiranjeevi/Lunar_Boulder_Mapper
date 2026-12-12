@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, CheckCircle2, KeyRound, Loader2, RefreshCw, Send, Sparkles } from 'lucide-react';
+import { Bot, CheckCircle2, Loader2, RefreshCw, Send, Sparkles } from 'lucide-react';
 import {
   ILLUSTRATIVE_PROFILES,
   type ThresholdConfig,
@@ -191,14 +191,40 @@ export function ThresholdControlsPanel({
   );
   const [localConf, setLocalConf] = useState<number>(confidenceCutoff);
 
+const VEHICLE_CACHE_STORAGE_KEY = 'moonsafe_vehicle_threshold_cache_v1';
+
+function loadStoredVehicleCache(): Map<string, ThresholdRecommendResponse> {
+  const map = new Map<string, ThresholdRecommendResponse>();
+  if (typeof window === 'undefined') return map;
+  try {
+    const raw = window.localStorage.getItem(VEHICLE_CACHE_STORAGE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as Record<string, ThresholdRecommendResponse>;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && v.recommended_thresholds) map.set(k, v);
+    }
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+  return map;
+}
+
+function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const entries = Array.from(cache.entries()).slice(-30);
+    window.localStorage.setItem(VEHICLE_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Ignore storage quota errors cleanly.
+  }
+}
+
   // Gemini vehicle threshold advisor chatbot state
   const [chatInput, setChatInput] = useState('');
   const [lastQuery, setLastQuery] = useState<string | null>(null);
   const [isAskingBot, setIsAskingBot] = useState(false);
   const [botError, setBotError] = useState<string | null>(null);
-  const [showKeyInput, setShowKeyInput] = useState(false);
-  const [byokKey, setByokKey] = useState('');
-  const sessionCacheRef = useRef<Map<string, ThresholdRecommendResponse>>(new Map());
+  const sessionCacheRef = useRef<Map<string, ThresholdRecommendResponse>>(loadStoredVehicleCache());
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -284,9 +310,9 @@ export function ThresholdControlsPanel({
       const response = await recommendVehicleThresholds({
         vehicle_query: trimmed,
         history: historyTurns,
-        gemini_api_key: byokKey.trim() || undefined,
       });
       sessionCacheRef.current.set(cacheKey, response);
+      saveStoredVehicleCache(sessionCacheRef.current);
       const assistantMsg: ChatMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
@@ -299,9 +325,6 @@ export function ThresholdControlsPanel({
       const msg =
         err instanceof Error ? err.message : 'Unable to reach Gemini Vehicle Threshold Advisor.';
       setBotError(msg);
-      if (/429|quota/i.test(msg)) {
-        setShowKeyInput(true);
-      }
     } finally {
       setIsAskingBot(false);
     }
@@ -529,39 +552,10 @@ export function ThresholdControlsPanel({
               GEMINI VEHICLE ADVISOR
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowKeyInput((v) => !v)}
-              title="Use custom Gemini API key"
-              className={`p-1 rounded border text-[10px] transition-colors cursor-pointer ${
-                byokKey.trim() || showKeyInput
-                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                  : 'border-slate-700/80 bg-[#0b1322] text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <KeyRound className="w-3 h-3" />
-            </button>
-            <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-400/30 text-sky-300">
-              CHATBOT
-            </span>
-          </div>
+          <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-400/30 text-sky-300">
+            AUTO · CACHED
+          </span>
         </div>
-
-        {showKeyInput && (
-          <div className="flex flex-col gap-1">
-            <input
-              type="password"
-              value={byokKey}
-              onChange={(e) => setByokKey(e.target.value)}
-              placeholder="Optional backup Gemini API key (AIza...)"
-              className="w-full px-2.5 py-1.5 rounded-md bg-[#060c17] border border-slate-700/80 text-slate-100 placeholder:text-slate-500 text-[11px] font-mono focus:outline-none focus:border-sky-400"
-            />
-            <span className="text-[10px] text-slate-400">
-              Overrides server key when free-tier daily quota (20 req/day) is reached.
-            </span>
-          </div>
-        )}
 
         {/* Quick presets */}
         <div className="flex flex-wrap gap-1.5">
