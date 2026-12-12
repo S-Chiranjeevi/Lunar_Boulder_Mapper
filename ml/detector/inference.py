@@ -67,15 +67,22 @@ def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
     return np.asarray(rgb, dtype=np.uint8)
 
 
+_MODEL_CACHE: dict[Path, Any] = {}
+
+
 class _UltralyticsTilePredictor:
     """Lazy wrapper around PyTorch + Ultralytics YOLO for tile prediction."""
 
     def __init__(self, weights_path: Path) -> None:
-        self._weights_path = weights_path
+        self._weights_path = weights_path.resolve()
         self._model: Any | None = None
 
     def _load(self) -> Any:
         if self._model is not None:
+            return self._model
+        cached = _MODEL_CACHE.get(self._weights_path)
+        if cached is not None:
+            self._model = cached
             return self._model
         if not _has_package("torch") or not _has_package("ultralytics"):
             raise DetectorDependencyError(
@@ -83,11 +90,12 @@ class _UltralyticsTilePredictor:
             )
         from ultralytics import YOLO  # type: ignore[import-not-found]
 
-        self._model = YOLO(str(self._weights_path))
+        model = YOLO(str(self._weights_path))
+        _MODEL_CACHE[self._weights_path] = model
+        self._model = model
         return self._model
 
-    def __call__(self, tile_rgb: np.ndarray, config: DetectorConfig) -> list[dict[str, Any]]:
-        model = self._load()
+    def _predict_kwargs(self, config: DetectorConfig, *, batch_size: int | None = None) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "imgsz": config.image_size,
             "conf": config.confidence_threshold,
@@ -98,18 +106,47 @@ class _UltralyticsTilePredictor:
         }
         if config.device is not None:
             kwargs["device"] = config.device
+        if batch_size is not None:
+            kwargs["batch"] = batch_size
+        return kwargs
 
-        results = model.predict(source=tile_rgb, **kwargs)
+    @staticmethod
+    def _extract_result_preds(result: Any) -> list[dict[str, Any]]:
+        preds: list[dict[str, Any]] = []
+        boxes = getattr(result, "boxes", None)
+        if boxes is None or len(boxes) == 0:
+            return preds
+        xyxy = boxes.xyxy.detach().cpu().tolist()
+        confs = boxes.conf.detach().cpu().tolist()
+        for box, conf in zip(xyxy, confs):
+            preds.append({"bbox_px": [float(v) for v in box], "confidence": float(conf)})
+        return preds
+
+    def __call__(self, tile_rgb: np.ndarray, config: DetectorConfig) -> list[dict[str, Any]]:
+        model = self._load()
+        results = model.predict(source=tile_rgb, **self._predict_kwargs(config))
         preds: list[dict[str, Any]] = []
         for result in results:
-            boxes = getattr(result, "boxes", None)
-            if boxes is None or len(boxes) == 0:
-                continue
-            xyxy = boxes.xyxy.detach().cpu().tolist()
-            confs = boxes.conf.detach().cpu().tolist()
-            for box, conf in zip(xyxy, confs):
-                preds.append({"bbox_px": [float(v) for v in box], "confidence": float(conf)})
+            preds.extend(self._extract_result_preds(result))
         return preds
+
+    def predict_batch(
+        self,
+        tiles_rgb: Sequence[np.ndarray],
+        config: DetectorConfig,
+        *,
+        chunk_size: int = 8,
+    ) -> list[list[dict[str, Any]]]:
+        if not tiles_rgb:
+            return []
+        model = self._load()
+        all_preds: list[list[dict[str, Any]]] = []
+        for start in range(0, len(tiles_rgb), chunk_size):
+            batch = list(tiles_rgb[start : start + chunk_size])
+            results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
+            for result in results:
+                all_preds.append(self._extract_result_preds(result))
+        return all_preds
 
 
 def _run_sahi_inference(
@@ -248,9 +285,13 @@ class BoulderDetector:
                 self.config.tile_overlap_ratio,
             )
             tile_detections: list[dict[str, Any]] = []
-            for win in windows:
-                tile_crop = rgb[win.y0 : win.y1, win.x0 : win.x1]
-                preds = predictor(tile_crop, self.config)
+            tile_crops = [rgb[win.y0 : win.y1, win.x0 : win.x1] for win in windows]
+            if hasattr(predictor, "predict_batch"):
+                batch_preds = predictor.predict_batch(tile_crops, self.config)
+            else:
+                batch_preds = [predictor(tile_crop, self.config) for tile_crop in tile_crops]
+
+            for win, preds in zip(windows, batch_preds):
                 for pred in preds:
                     conf = float(pred["confidence"])
                     if conf < self.config.confidence_threshold:

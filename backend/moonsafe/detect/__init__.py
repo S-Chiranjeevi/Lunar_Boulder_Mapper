@@ -28,8 +28,11 @@ def detect_boulders(
     config_options.setdefault("model_version", MODEL_VERSION)
     config_options.setdefault("slicing_backend", "builtin")
     config_options.setdefault("device", "cpu")
-    if "image_size" not in config_options and isinstance(config_options.get("tile_size"), int):
-        config_options["image_size"] = max(800, int(config_options["tile_size"]))
+    config_options.setdefault("tile_size", 640)
+    config_options.setdefault("tile_overlap_ratio", 0.15)
+    if "image_size" not in config_options:
+        tile_sz = config_options.get("tile_size")
+        config_options["image_size"] = int(tile_sz) if isinstance(tile_sz, int) else 640
 
     return _run_yolo(
         image_path,
