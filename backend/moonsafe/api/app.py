@@ -320,6 +320,11 @@ def create_app(
     def get_job_status(job_id: str) -> dict[str, Any]:
         return _job_status_payload(store.get_job(job_id))
 
+    @app.post("/api/v1/jobs/{job_id}/cancel", include_in_schema=False)
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str) -> dict[str, Any]:
+        return _job_status_payload(runner.cancel_job(job_id))
+
     @app.get("/api/v1/jobs/{job_id}/results", include_in_schema=False)
     @app.get("/api/jobs/{job_id}/results")
     def get_job_results(job_id: str) -> dict[str, Any]:
