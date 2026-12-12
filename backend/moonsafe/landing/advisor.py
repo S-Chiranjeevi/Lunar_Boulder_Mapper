@@ -21,7 +21,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..dotenv import read_project_dotenv
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -658,8 +658,9 @@ def _default_http_post_json(
 
 
 _FALLBACK_GEMINI_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
     "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
 )
 
 _CACHE_LOCK = threading.Lock()
