@@ -34,7 +34,9 @@ import { CoverHeroPage } from './components/CoverHeroPage';
 import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/TacticalDrawer';
 import { OverlayActionToolbar, TelemetrySceneBar } from './components/WorkbenchToolbars';
 import {
+  computeDivertCorridors,
   fetchGeminiStatus,
+  isNominalTargetUnsafe,
   LeafletMapCanvas,
   OrbitalMoonCanvas,
   recommendLandingZones,
@@ -373,6 +375,7 @@ export function App() {
   const [fitSignal, setFitSignal] = useState(0);
   const [splitCompare, setSplitCompare] = useState(false);
   const [traverseMode, setTraverseMode] = useState(false);
+  const [crossSectionMode, setCrossSectionMode] = useState(false);
   const [verdictDismissed, setVerdictDismissed] = useState(true);
   const [verdictNonce, setVerdictNonce] = useState(0);
   const [focusedLandingZone, setFocusedLandingZone] = useState<{
@@ -391,6 +394,10 @@ export function App() {
     showGraticule: false,
     showLandingZones: true,
     showSafeZones: false,
+    showShadowSweep: false,
+    sunElevationDeg: 15,
+    sunAzimuthDeg: 135,
+    showRockfallDensity: false,
     visibleRiskClasses: {
       safe: true,
       caution: true,
@@ -637,6 +644,13 @@ export function App() {
 
   const isLowSafeTerrain = safeTerrainPct !== null && safeTerrainPct < 50;
 
+  const nominalUnsafe = useMemo(() => {
+    if (!activeGrid || !selectedImage) return false;
+    const resultFrame = activeGrid.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return isNominalTargetUnsafe(safeTerrainPct, activeGrid, selectedImage, canvasFrame, affine);
+  }, [safeTerrainPct, activeGrid, selectedImage]);
+
   const recommendedZones = useMemo(() => {
     if (!activeGrid || !selectedImage) {
       return [];
@@ -652,13 +666,39 @@ export function App() {
     );
   }, [activeGrid, selectedImage, filteredDetections]);
 
-  useEffect(() => {
-    setLayers((prev) =>
-      prev.showSafeZones === isLowSafeTerrain
-        ? prev
-        : { ...prev, showSafeZones: isLowSafeTerrain },
+  const divertCorridors = useMemo(() => {
+    if (!nominalUnsafe || !selectedImage || recommendedZones.length === 0) {
+      return [];
+    }
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return computeDivertCorridors(
+      recommendedZones,
+      filteredDetections,
+      selectedImage,
+      canvasFrame,
+      affine,
     );
-  }, [isLowSafeTerrain, activeGrid]);
+  }, [nominalUnsafe, selectedImage, recommendedZones, activeGrid, filteredDetections]);
+
+  const handleSetTraverseMode = useCallback((next: boolean) => {
+    setTraverseMode(next);
+    if (next) setCrossSectionMode(false);
+  }, []);
+
+  const handleSetCrossSectionMode = useCallback((next: boolean) => {
+    setCrossSectionMode(next);
+    if (next) setTraverseMode(false);
+  }, []);
+
+  useEffect(() => {
+    const shouldShowSafe = isLowSafeTerrain || nominalUnsafe;
+    setLayers((prev) =>
+      prev.showSafeZones === shouldShowSafe
+        ? prev
+        : { ...prev, showSafeZones: shouldShowSafe },
+    );
+  }, [isLowSafeTerrain, nominalUnsafe, activeGrid]);
 
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
@@ -1304,6 +1344,7 @@ export function App() {
             riskGridCellCount={activeGrid?.cells.length ?? 0}
             splitCompare={splitCompare}
             traverseMode={traverseMode}
+            crossSectionMode={crossSectionMode}
             onBackToOrbit={() => setViewMode('3d_orbit')}
             onTrySampleScene={() => cycleScene(1)}
             onToggleImage={() => setLayers((prev) => ({ ...prev, showImage: !prev.showImage }))}
@@ -1314,7 +1355,8 @@ export function App() {
               setLayers((prev) => ({ ...prev, showRiskGrid: !prev.showRiskGrid }))
             }
             onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
-            onToggleTraverseMode={() => setTraverseMode((prev) => !prev)}
+            onToggleTraverseMode={() => handleSetTraverseMode(!traverseMode)}
+            onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
           />
         )}
       </div>
@@ -1420,8 +1462,11 @@ export function App() {
                 fitSignal={fitSignal}
                 splitCompare={splitCompare}
                 traverseMode={traverseMode}
-                onChangeTraverseMode={setTraverseMode}
-                landingZones={layers.showSafeZones ? recommendedZones : []}
+                onChangeTraverseMode={handleSetTraverseMode}
+                crossSectionMode={crossSectionMode}
+                onChangeCrossSectionMode={handleSetCrossSectionMode}
+                landingZones={layers.showSafeZones || nominalUnsafe ? recommendedZones : []}
+                divertCorridors={divertCorridors}
                 selectedLandingZoneId={selectedLandingZoneId}
                 focusedLandingZone={focusedLandingZone}
                 onSelect={(f) => {
@@ -1501,6 +1546,7 @@ export function App() {
               riskGridCellCount={activeGrid?.cells.length ?? 0}
               splitCompare={splitCompare}
               traverseMode={traverseMode}
+              crossSectionMode={crossSectionMode}
               onBackToOrbit={() => setViewMode('3d_orbit')}
               onTrySampleScene={() => cycleScene(1)}
               onToggleImage={() => setLayers((prev) => ({ ...prev, showImage: !prev.showImage }))}
@@ -1511,7 +1557,8 @@ export function App() {
                 setLayers((prev) => ({ ...prev, showRiskGrid: !prev.showRiskGrid }))
               }
               onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
-              onToggleTraverseMode={() => setTraverseMode((prev) => !prev)}
+              onToggleTraverseMode={() => handleSetTraverseMode(!traverseMode)}
+              onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
             />
           </div>
         )}
@@ -1748,18 +1795,28 @@ export function App() {
             <div className="font-mono text-[11px] opacity-85 truncate">
               {landingVerdict.subtitle}
             </div>
-            {isLowSafeTerrain && recommendedZones.length > 0 && (
-              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 truncate">
-                Nearest Safe Pad: {recommendedZones[0].rank} (
-                {recommendedZones[0].safePct.toFixed(0)}% Clear •{' '}
-                {recommendedZones[0].nearestBoulderM !== null
-                  ? `${recommendedZones[0].nearestBoulderM.toFixed(1)} m Boulder Clearance`
-                  : 'No Boulders Detected'}
-                )
+            {(isLowSafeTerrain || nominalUnsafe) && recommendedZones.length > 0 && (
+              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 space-y-0.5">
+                <div className="truncate">
+                  Nearest Safe Pad: {recommendedZones[0].rank} (
+                  {recommendedZones[0].safePct.toFixed(0)}% Clear •{' '}
+                  {recommendedZones[0].nearestBoulderM !== null
+                    ? `${recommendedZones[0].nearestBoulderM.toFixed(1)} m Boulder Clearance`
+                    : 'No Boulders Detected'}
+                  )
+                </div>
+                {divertCorridors[0] && (
+                  <div className="text-[10.5px] text-sky-300 font-medium truncate">
+                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(1)} m · Hdg{' '}
+                    {Math.round(divertCorridors[0].headingDeg)}° · Est. Δv{' '}
+                    {divertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
+                    {divertCorridors[0].landmarkLock}
+                  </div>
+                )}
               </div>
             )}
           </div>
-          {isLowSafeTerrain && recommendedZones.length > 0 && (
+          {(isLowSafeTerrain || nominalUnsafe) && recommendedZones.length > 0 && (
             <button
               type="button"
               onClick={() => handleLocateLandingZone(recommendedZones[0])}

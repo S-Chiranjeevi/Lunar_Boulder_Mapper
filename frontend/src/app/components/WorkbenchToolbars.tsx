@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -148,6 +149,7 @@ interface OverlayActionToolbarProps {
   riskGridCellCount: number;
   splitCompare: boolean;
   traverseMode: boolean;
+  crossSectionMode?: boolean;
   onBackToOrbit: () => void;
   onTrySampleScene: () => void;
   onToggleImage: () => void;
@@ -155,6 +157,7 @@ interface OverlayActionToolbarProps {
   onToggleRiskGrid: () => void;
   onToggleSplitCompare: () => void;
   onToggleTraverseMode: () => void;
+  onToggleCrossSectionMode?: () => void;
 }
 
 /**
@@ -167,6 +170,7 @@ export function OverlayActionToolbar({
   riskGridCellCount,
   splitCompare,
   traverseMode,
+  crossSectionMode = false,
   onBackToOrbit,
   onTrySampleScene,
   onToggleImage,
@@ -174,6 +178,7 @@ export function OverlayActionToolbar({
   onToggleRiskGrid,
   onToggleSplitCompare,
   onToggleTraverseMode,
+  onToggleCrossSectionMode,
 }: OverlayActionToolbarProps) {
   const layerToggles = [
     {
@@ -270,6 +275,23 @@ export function OverlayActionToolbar({
             <Route className="w-5 h-5 shrink-0" />
             <span>Traverse</span>
           </button>
+
+          {onToggleCrossSectionMode && (
+            <button
+              type="button"
+              onClick={onToggleCrossSectionMode}
+              aria-pressed={crossSectionMode}
+              className={`px-3.5 py-2.5 lg:py-2 rounded-lg inline-flex items-center justify-center lg:justify-start gap-2 border transition-colors cursor-pointer whitespace-nowrap ${
+                crossSectionMode
+                  ? 'bg-[#d83933]/25 text-[#ffb4b0] border-[#d83933]/70 font-medium'
+                  : 'bg-transparent text-slate-300 border-transparent hover:text-white'
+              }`}
+              title="Interactive Elevation & Hazard Cross-Section Profiler"
+            >
+              <Activity className="w-5 h-5 shrink-0" />
+              <span>Cross-Section Profile</span>
+            </button>
+          )}
         </div>
       )}
     </div>
