@@ -17,9 +17,13 @@ import {
 import type { ImageMetadata, LandingCandidate, RiskClass, RiskGrid } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  clampLatLngToImageBounds,
+  clampPxToRaster,
   imagePxToLeafletLatLng,
   invertAffine2D,
+  isLatLngInsideImageBounds,
   leafletLatLngToImagePx,
+  normalizeLatLngInBounds,
   pixelBboxToLeafletBounds,
   resolveViewerFrame,
   riskCellToLeafletBounds,
@@ -136,8 +140,11 @@ function buildEllipsePolygon(
   const steps = 48;
   for (let i = 0; i < steps; i += 1) {
     const angle = (i / steps) * Math.PI * 2;
-    const x = centerPx[0] + rx * Math.cos(angle);
-    const y = centerPx[1] + ry * Math.sin(angle);
+    const [x, y] = clampPxToRaster(
+      centerPx[0] + rx * Math.cos(angle),
+      centerPx[1] + ry * Math.sin(angle),
+      metadata,
+    );
     pts.push(pxPointToLeafletLatLng(x, y, metadata, canvasFrame, affine));
   }
   return pts;
@@ -251,15 +258,18 @@ function MapInteractionHandler({
       onCursorMove(e.latlng.lat, e.latlng.lng);
     },
     click(e) {
+      const clickLatLng: [number, number] = [e.latlng.lat, e.latlng.lng];
       if (crossSectionMode) {
-        onPlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+        onPlaceCrossSectionPoint(clickLatLng);
       } else if (traverseMode) {
-        onPlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+        onPlaceTraversePoint(clickLatLng);
       } else if (toolMode === 'probe') {
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) return;
         onPlaceProbe(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
       } else if (toolMode === 'traverse') {
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) return;
         onAddTraverseWaypoint(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
@@ -364,42 +374,72 @@ function DynamicScaleBar({
   );
 }
 
+function resolveInwardTooltipPlacement(
+  pt: [number, number],
+  bounds: [[number, number], [number, number]],
+): { direction: 'top' | 'bottom' | 'left' | 'right'; offset: [number, number] } {
+  const { normLat, normLng } = normalizeLatLngInBounds(pt, bounds);
+  if (normLng < 0.16) return { direction: 'right', offset: [8, 0] };
+  if (normLng > 0.84) return { direction: 'left', offset: [-8, 0] };
+  if (normLat > 0.84) return { direction: 'bottom', offset: [0, 8] };
+  return { direction: 'top', offset: [0, -8] };
+}
+
 function buildLzBadgeIcon(
   rank: string,
   safePct: number,
   selected: boolean,
+  pos: [number, number],
+  bounds: [[number, number], [number, number]],
 ): L.DivIcon {
   const border = selected ? '#ffffff' : '#10b981';
   const bg = selected ? '#10b981' : '#111317';
   const text = selected ? '#061510' : '#ffffff';
   const accent = selected ? '#061510' : '#10b981';
   const pctLabel = `${Math.round(safePct)}%`;
+  const { normLat, normLng } = normalizeLatLngInBounds(pos, bounds);
+  const ax = normLng < 0.15 ? 0 : normLng > 0.85 ? 78 : 39;
+  const ay = normLat > 0.84 ? -10 : 30;
 
   return L.divIcon({
     className: '',
     iconSize: [78, 22],
-    iconAnchor: [39, 30],
+    iconAnchor: [ax, ay],
     html: `<div style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:3px;background:${bg};border:1.5px solid ${border};color:${text};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;letter-spacing:0.06em;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.65);cursor:pointer;"><span style="width:6px;height:6px;border-radius:9999px;background:${accent};display:inline-block;"></span><span>${rank}</span><span style="opacity:0.85;font-weight:600;">${pctLabel}</span></div>`,
   });
 }
 
-function buildDivertBadgeIcon(corridor: DivertCorridor, selected: boolean): L.DivIcon {
+function buildDivertBadgeIcon(
+  corridor: DivertCorridor,
+  selected: boolean,
+  bounds: [[number, number], [number, number]],
+): L.DivIcon {
   const border = selected ? '#ffffff' : '#10b981';
   const bg = selected ? 'rgba(6, 28, 21, 0.96)' : 'rgba(17, 19, 23, 0.94)';
   const hdg = `${Math.round(corridor.headingDeg).toString().padStart(3, '0')}°`;
+  const { normLat, normLng } = normalizeLatLngInBounds(corridor.midpointLatLng, bounds);
+  const ax = normLng < 0.22 ? 0 : normLng > 0.78 ? 188 : 94;
+  const ay = normLat < 0.1 ? 24 : normLat > 0.9 ? -4 : 11;
   return L.divIcon({
     className: '',
     iconSize: [188, 22],
-    iconAnchor: [94, 11],
+    iconAnchor: [ax, ay],
     html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:3px;background:${bg};border:1px solid ${border};color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;font-weight:600;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.7);cursor:pointer;"><span style="color:#10b981;font-weight:700;">${corridor.zoneId}</span><span>ΔR ${corridor.deltaRM.toFixed(0)}m</span><span style="color:#94a3b8;">·</span><span>${hdg}</span><span style="color:#94a3b8;">·</span><span style="color:#38bdf8;">Δv ${corridor.deltaVMps.toFixed(2)}m/s</span></div>`,
   });
 }
 
-function buildCrossSectionTickIcon(label: string): L.DivIcon {
+function buildCrossSectionTickIcon(
+  label: string,
+  pos: [number, number],
+  bounds: [[number, number], [number, number]],
+): L.DivIcon {
+  const { normLat, normLng } = normalizeLatLngInBounds(pos, bounds);
+  const ax = normLng < 0.14 ? 0 : normLng > 0.86 ? 44 : 22;
+  const ay = normLat < 0.14 ? 22 : -6;
   return L.divIcon({
     className: '',
     iconSize: [44, 16],
-    iconAnchor: [22, -6],
+    iconAnchor: [ax, ay],
     html: `<div style="display:inline-block;padding:1px 4px;border-radius:2px;background:rgba(17,19,23,0.9);border:1px solid rgba(56,189,248,0.55);color:#7dd3fc;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:600;white-space:nowrap;">${label}</div>`,
   });
 }
@@ -520,12 +560,30 @@ export function LeafletMapCanvas({
     setCrossSectionPoints([]);
   }, [imageMetadata.image_id]);
 
+  const resultFrame = riskGrid?.coordinate_frame ?? imageMetadata.coordinate_frame;
+  const { canvasFrame, affine, imageBounds } = useMemo(
+    () => resolveViewerFrame(imageMetadata, resultFrame),
+    [imageMetadata, resultFrame],
+  );
+
+  function clampInteractivePoint(pt: [number, number]): [number, number] | null {
+    if (!isLatLngInsideImageBounds(pt, imageMetadata, canvasFrame, affine)) {
+      return null;
+    }
+    const edgePadPx = Math.min(8, Math.min(imageMetadata.width_px, imageMetadata.height_px) * 0.015);
+    return clampLatLngToImageBounds(pt, imageMetadata, canvasFrame, affine, edgePadPx);
+  }
+
   function handlePlaceTraversePoint(pt: TraverseLatLng) {
-    setTraversePoints((prev) => (prev.length === 1 ? [prev[0], pt] : [pt]));
+    const clamped = clampInteractivePoint(pt);
+    if (!clamped) return;
+    setTraversePoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
   }
 
   function handlePlaceCrossSectionPoint(pt: MapLatLng) {
-    setCrossSectionPoints((prev) => (prev.length === 1 ? [prev[0], pt] : [pt]));
+    const clamped = clampInteractivePoint(pt);
+    if (!clamped) return;
+    setCrossSectionPoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
   }
 
   useEffect(() => {
@@ -544,12 +602,6 @@ export function LeafletMapCanvas({
       window.removeEventListener('pointerup', onUp);
     };
   }, [draggingSplit]);
-
-  const resultFrame = riskGrid?.coordinate_frame ?? imageMetadata.coordinate_frame;
-  const { canvasFrame, affine, imageBounds } = useMemo(
-    () => resolveViewerFrame(imageMetadata, resultFrame),
-    [imageMetadata, resultFrame],
-  );
 
   const visibleDetections = useMemo(
     () => detections.filter((d) => d.confidence >= layers.minDetectionConfidence),
@@ -1553,7 +1605,7 @@ export function LeafletMapCanvas({
                   <Marker
                     position={corridor.midpointLatLng}
                     pane="divertCorridorPane"
-                    icon={buildDivertBadgeIcon(corridor, isSelected)}
+                    icon={buildDivertBadgeIcon(corridor, isSelected, imageBounds)}
                     eventHandlers={{ click: handleCorridorClick }}
                   />
                 </span>
@@ -1574,7 +1626,13 @@ export function LeafletMapCanvas({
               zone.nearestBoulderM !== null
                 ? `${zone.nearestBoulderM.toFixed(1)} m clearance`
                 : 'No boulders';
-            const badgeIcon = buildLzBadgeIcon(zone.rank, zone.safePct, isSelected);
+            const badgeIcon = buildLzBadgeIcon(
+              zone.rank,
+              zone.safePct,
+              isSelected,
+              zone.leafletCenter,
+              imageBounds,
+            );
 
             const handleZoneClick = (e: L.LeafletMouseEvent) => {
               L.DomEvent.stopPropagation(e);
@@ -1691,29 +1749,32 @@ export function LeafletMapCanvas({
               }}
             />
           )}
-          {traversePoints.map((pt, idx) => (
-            <CircleMarker
-              key={`traverse_pin_${idx}`}
-              center={pt}
-              radius={6}
-              pane="traverseOverlayPane"
-              pathOptions={{
-                color: '#ffffff',
-                weight: 2,
-                fillColor: '#d83933',
-                fillOpacity: 1,
-              }}
-            >
-              <Tooltip
-                permanent
-                direction="top"
-                offset={[0, -8]}
-                className="!bg-[#111317] !text-white !border !border-[#d83933] !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+          {traversePoints.map((pt, idx) => {
+            const tip = resolveInwardTooltipPlacement(pt, imageBounds);
+            return (
+              <CircleMarker
+                key={`traverse_pin_${idx}`}
+                center={pt}
+                radius={6}
+                pane="traverseOverlayPane"
+                pathOptions={{
+                  color: '#ffffff',
+                  weight: 2,
+                  fillColor: '#d83933',
+                  fillOpacity: 1,
+                }}
               >
-                {idx === 0 ? 'START' : 'WAYPOINT'}
-              </Tooltip>
-            </CircleMarker>
-          ))}
+                <Tooltip
+                  permanent
+                  direction={tip.direction}
+                  offset={tip.offset}
+                  className="!bg-[#111317] !text-white !border !border-[#d83933] !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+                >
+                  {idx === 0 ? 'START' : 'WAYPOINT'}
+                </Tooltip>
+              </CircleMarker>
+            );
+          })}
         </Pane>
 
         {/* Traverse Corridor & Waypoints */}
@@ -1741,24 +1802,27 @@ export function LeafletMapCanvas({
             }}
           />
         )}
-        {traverseLatLngs.map((pt, idx) => (
-          <CircleMarker
-            key={`wp_${idx}`}
-            center={pt}
-            radius={4.5}
-            pathOptions={{
-              color: '#0f100e',
-              fillColor: '#efece3',
-              fillOpacity: 1,
-              weight: 2,
-              interactive: false,
-            }}
-          >
-            <Tooltip permanent direction="top" offset={[0, -6]}>
-              <span className="font-mono text-[10px]">WP-{idx + 1}</span>
-            </Tooltip>
-          </CircleMarker>
-        ))}
+        {traverseLatLngs.map((pt, idx) => {
+          const tip = resolveInwardTooltipPlacement(pt, imageBounds);
+          return (
+            <CircleMarker
+              key={`wp_${idx}`}
+              center={pt}
+              radius={4.5}
+              pathOptions={{
+                color: '#0f100e',
+                fillColor: '#efece3',
+                fillOpacity: 1,
+                weight: 2,
+                interactive: false,
+              }}
+            >
+              <Tooltip permanent direction={tip.direction} offset={tip.offset}>
+                <span className="font-mono text-[10px]">WP-{idx + 1}</span>
+              </Tooltip>
+            </CircleMarker>
+          );
+        })}
 
         {/* Interactive Elevation & Hazard Cross-Section Profiler Overlay (Point A -> Point B) */}
         <Pane name="crossSectionPane" style={{ zIndex: 475 }}>
@@ -1792,35 +1856,38 @@ export function LeafletMapCanvas({
               <Marker
                 position={tick.position}
                 pane="crossSectionPane"
-                icon={buildCrossSectionTickIcon(tick.label)}
+                icon={buildCrossSectionTickIcon(tick.label, tick.position, imageBounds)}
                 interactive={false}
               />
             </span>
           ))}
-          {crossSectionPoints.map((pt, idx) => (
-            <CircleMarker
-              key={`xsec_pt_${idx}`}
-              center={pt}
-              radius={6}
-              pane="crossSectionPane"
-              pathOptions={{
-                color: '#efece3',
-                fillColor: idx === 0 ? '#38bdf8' : '#f59e0b',
-                fillOpacity: 1,
-                weight: 2,
-                interactive: false,
-              }}
-            >
-              <Tooltip
-                permanent
-                direction="top"
-                offset={[0, -8]}
-                className="!bg-[#111317] !text-sky-200 !border !border-sky-400 !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+          {crossSectionPoints.map((pt, idx) => {
+            const tip = resolveInwardTooltipPlacement(pt, imageBounds);
+            return (
+              <CircleMarker
+                key={`xsec_pt_${idx}`}
+                center={pt}
+                radius={6}
+                pane="crossSectionPane"
+                pathOptions={{
+                  color: '#efece3',
+                  fillColor: idx === 0 ? '#38bdf8' : '#f59e0b',
+                  fillOpacity: 1,
+                  weight: 2,
+                  interactive: false,
+                }}
               >
-                {idx === 0 ? 'POINT A' : 'POINT B'}
-              </Tooltip>
-            </CircleMarker>
-          ))}
+                <Tooltip
+                  permanent
+                  direction={tip.direction}
+                  offset={tip.offset}
+                  className="!bg-[#111317] !text-sky-200 !border !border-sky-400 !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+                >
+                  {idx === 0 ? 'POINT A' : 'POINT B'}
+                </Tooltip>
+              </CircleMarker>
+            );
+          })}
         </Pane>
         </MapContainer>
       </div>

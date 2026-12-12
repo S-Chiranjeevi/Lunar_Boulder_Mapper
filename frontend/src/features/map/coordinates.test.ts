@@ -3,8 +3,12 @@ import test from 'node:test';
 import type { ImageMetadata } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  clampLatLngToImageBounds,
+  clampPxToRaster,
   imagePxToLeafletLatLng,
   invertAffine2D,
+  isLatLngInsideImageBounds,
+  normalizeLatLngInBounds,
   pixelBboxToLeafletBounds,
   resolveViewerFrame,
   riskCellToLeafletBounds,
@@ -111,4 +115,19 @@ test('riskCellToLeafletBounds uses explicit bounds in both frames', () => {
     [80, 0],
     [100, 20],
   ]);
+});
+
+test('isLatLngInsideImageBounds rejects clicks in black letterbox margin and clampLatLngToImageBounds clamps inward', () => {
+  assert.equal(isLatLngInsideImageBounds([50, 100], BASE_META, 'image_px', null), true);
+  assert.equal(isLatLngInsideImageBounds([-25, 100], BASE_META, 'image_px', null), false);
+  assert.equal(isLatLngInsideImageBounds([50, 240], BASE_META, 'image_px', null), false);
+
+  const clamped = clampLatLngToImageBounds([-40, 260], BASE_META, 'image_px', null, 8, 8);
+  assert.deepEqual(clamped, [8, 192]);
+
+  assert.deepEqual(clampPxToRaster(-10, 150, BASE_META, 6, 6), [6, 94]);
+  assert.deepEqual(normalizeLatLngInBounds([50, 100], [[0, 0], [100, 200]]), {
+    normLat: 0.5,
+    normLng: 0.5,
+  });
 });
