@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  cancelJob,
   getApiBaseUrl,
   getImagePreviewUrl,
   getJobResults,
@@ -216,6 +217,7 @@ export function App() {
   const [overrideGrid, setOverrideGrid] = useState<RiskGrid | null>(null);
   const [landingAdviceOverride, setLandingAdviceOverride] = useState<LandingAdvice | null>(null);
   const [isStartingJob, setIsStartingJob] = useState(false);
+  const [scanElapsedSec, setScanElapsedSec] = useState(0);
   const [jobError, setJobError] = useState<string | null>(null);
 
   // Input / Upload form state
@@ -268,6 +270,7 @@ export function App() {
   });
 
   const pollTimerRef = useRef<number | null>(null);
+  const pollFailureCountRef = useRef(0);
 
   const fetchResults = useCallback(async (jobId: string) => {
     try {
@@ -336,6 +339,7 @@ export function App() {
     async (jobId: string) => {
       try {
         const status = await getJobStatus(jobId);
+        pollFailureCountRef.current = 0;
         setActiveJob(status);
         setJobs((prev) => [status, ...prev.filter((j) => j.job_id !== status.job_id)]);
         if (status.status === 'completed') {
@@ -348,8 +352,22 @@ export function App() {
         }
         return true;
       } catch (err) {
-        setJobError(err instanceof ApiError ? err.message : 'Unable to poll job status.');
-        return false;
+        if (err instanceof ApiError && err.status === 404) {
+          setActiveJob(null);
+          setJobError('Scan job disappeared (backend may have restarted on Render). Click RUN SCREEN to retry.');
+          return false;
+        }
+        pollFailureCountRef.current += 1;
+        if (pollFailureCountRef.current >= 3) {
+          setActiveJob(null);
+          setJobError(
+            err instanceof ApiError
+              ? `${err.message} (polling stopped)`
+              : 'Lost connection while polling scan status. Click RUN SCREEN to retry.',
+          );
+          return false;
+        }
+        return true;
       }
     },
     [fetchResults],
@@ -358,12 +376,13 @@ export function App() {
   useEffect(() => {
     if (!activeJob || activeJob.status === 'completed' || activeJob.status === 'failed') return;
     let cancelled = false;
+    pollFailureCountRef.current = 0;
     const schedule = () => {
       pollTimerRef.current = window.setTimeout(async () => {
         if (cancelled) return;
         const more = await pollJobOnce(activeJob.job_id);
         if (!cancelled && more) schedule();
-      }, 900);
+      }, 1200);
     };
     schedule();
     return () => {
@@ -505,8 +524,6 @@ export function App() {
         include_landing_advice: true,
         detection_options: {
           confidence_threshold: 0.25,
-          tile_size: 512,
-          tile_overlap_ratio: 0.2,
           merge_strategy: 'wbf',
           slicing_backend: 'builtin',
         },
@@ -520,11 +537,24 @@ export function App() {
       };
       setActiveJob(initial);
       setJobs((prev) => [initial, ...prev.filter((j) => j.job_id !== initial.job_id)]);
-      void pollJobOnce(created.job_id);
     } catch (err) {
       setJobError(err instanceof ApiError ? err.message : 'Failed to submit screening job.');
     } finally {
       setIsStartingJob(false);
+    }
+  }
+
+  function handleCancelScan() {
+    const cancelledJobId = activeJob?.job_id;
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    setIsStartingJob(false);
+    setActiveJob(null);
+    setJobError('Scan cancelled by user.');
+    if (cancelledJobId) {
+      void cancelJob(cancelledJobId).catch(() => {});
     }
   }
 
@@ -726,6 +756,17 @@ export function App() {
     : undefined;
   const jobIsRunning =
     isStartingJob || activeJob?.status === 'queued' || activeJob?.status === 'running';
+
+  useEffect(() => {
+    if (!jobIsRunning) {
+      setScanElapsedSec(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setScanElapsedSec((sec) => sec + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [jobIsRunning]);
 
   if (showCover) {
     return (
@@ -1378,26 +1419,44 @@ export function App() {
                     </div>
                   )}
 
+                  {jobIsRunning && scanElapsedSec >= 15 && (
+                    <div className="px-2.5 py-2 rounded-lg border border-sky-400/25 bg-sky-500/10 text-[11px] text-sky-200 leading-snug">
+                      {activeJob?.status === 'queued'
+                        ? `Waiting in queue (${scanElapsedSec}s — Render may be waking from sleep or finishing an earlier CPU scan).`
+                        : `Running ${activeJob?.stage ?? 'scan'} (${scanElapsedSec}s) on backend CPU…`}
+                    </div>
+                  )}
+
                   {/* Primary Action Row */}
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleRunCollectiveScan()}
-                      disabled={jobIsRunning}
-                      className="ms-btn-primary text-xs py-2"
-                    >
-                      {jobIsRunning ? (
-                        <>
+                    {jobIsRunning ? (
+                      <div className="flex items-center gap-1.5">
+                        <div className="ms-btn-primary text-xs py-2 flex-1 opacity-85 cursor-wait">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>{activeJob?.stage ?? 'SCANNING'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-3.5 h-3.5" />
-                          <span>RUN SCREEN</span>
-                        </>
-                      )}
-                    </button>
+                          <span>
+                            {activeJob?.stage ?? 'queued'}
+                            {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCancelScan}
+                          title="Cancel scan"
+                          className="ms-btn-secondary px-2.5 py-2 text-xs text-rose-300 border-rose-400/40 hover:bg-rose-500/15"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleRunCollectiveScan()}
+                        className="ms-btn-primary text-xs py-2"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>RUN SCREEN</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1604,24 +1663,35 @@ export function App() {
                       <Upload className="w-3.5 h-3.5" />
                       <span>{isUploading ? 'Uploading…' : 'Upload Raster'}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleRunCollectiveScan()}
-                      disabled={!selectedImage || jobIsRunning}
-                      className="ms-btn-primary text-xs py-2"
-                    >
-                      {jobIsRunning ? (
-                        <>
+                    {jobIsRunning ? (
+                      <div className="flex items-center gap-1.5">
+                        <div className="ms-btn-primary text-xs py-2 flex-1 opacity-85 cursor-wait">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>{activeJob?.stage ?? 'Running…'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-3.5 h-3.5" />
-                          <span>Run Screening</span>
-                        </>
-                      )}
-                    </button>
+                          <span>
+                            {activeJob?.stage ?? 'queued'}
+                            {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCancelScan}
+                          title="Cancel scan"
+                          className="ms-btn-secondary px-2.5 py-2 text-xs text-rose-300 border-rose-400/40 hover:bg-rose-500/15"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleRunCollectiveScan()}
+                        disabled={!selectedImage}
+                        className="ms-btn-primary text-xs py-2"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Run Screening</span>
+                      </button>
+                    )}
                   </div>
                 </>
               )}

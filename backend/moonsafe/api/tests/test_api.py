@@ -588,6 +588,36 @@ class MoonSafeAPITests(unittest.TestCase):
                 self.assertIsNone(results["landing_advice"])
                 self.assertEqual(results["landing_advice_error"]["code"], "gemini_not_configured")
 
+    def test_cancel_queued_or_running_job(self) -> None:
+        detector = StubDetector([], delay_s=0.15)
+        app = create_app(
+            data_dir=self.data_dir / "cancel",
+            detector=detector,
+            risk_calculator=StubRiskGrid(),
+        )
+        with TestClient(app) as client:
+            client.post(
+                "/api/images",
+                files={"file": ("nac.png", _make_png_bytes(64, 64), "image/png")},
+                data={"metadata_json": json.dumps({"image_id": "img_cancel"})},
+            )
+            first = client.post("/api/jobs", json={"image_id": "img_cancel"})
+            second = client.post("/api/jobs", json={"image_id": "img_cancel"})
+            self.assertEqual(first.status_code, 202)
+            self.assertEqual(second.status_code, 202)
+            second_id = second.json()["job_id"]
+
+            cancel_resp = client.post(f"/api/v1/jobs/{second_id}/cancel")
+            self.assertEqual(cancel_resp.status_code, 200)
+            payload = cancel_resp.json()
+            self.assertEqual(payload["status"], "failed")
+            self.assertEqual(payload["stage"], "cancelled")
+            self.assertEqual(payload["error"]["code"], "job_cancelled")
+
+            _poll_until_done(client, first.json()["job_id"])
+            status_after = client.get(f"/api/jobs/{second_id}").json()
+            self.assertEqual(status_after["stage"], "cancelled")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -414,10 +414,30 @@ export async function getJobStatus(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<JobStatusResponse> {
+  const controller = signal ? null : new AbortController();
+  const timeoutId = controller ? window.setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    const raw = await requestJsonWithFallback<Record<string, unknown>>(
+      `/jobs/${encodeURIComponent(jobId)}`,
+      {
+        method: 'GET',
+        signal: signal ?? controller?.signal,
+      },
+    );
+    return normalizeJobStatus(raw, jobId);
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
+  }
+}
+
+export async function cancelJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<JobStatusResponse> {
   const raw = await requestJsonWithFallback<Record<string, unknown>>(
-    `/jobs/${encodeURIComponent(jobId)}`,
+    `/jobs/${encodeURIComponent(jobId)}/cancel`,
     {
-      method: 'GET',
+      method: 'POST',
       signal,
     },
   );

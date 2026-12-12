@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Mapping
@@ -95,6 +96,29 @@ class JobRunner:
         self.check_detector_on_submit = check_detector_on_submit
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="moonsafe-job")
         self._futures: dict[str, Future[None]] = {}
+        self._cancel_lock = threading.Lock()
+        self._cancelled_jobs: set[str] = set()
+
+    def _is_cancelled(self, job_id: str) -> bool:
+        with self._cancel_lock:
+            return job_id in self._cancelled_jobs
+
+    def cancel_job(self, job_id: str) -> dict[str, Any]:
+        job = self.store.get_job(job_id)
+        if job["status"] in {"completed", "failed"}:
+            return job
+        with self._cancel_lock:
+            self._cancelled_jobs.add(job_id)
+            fut = self._futures.get(job_id)
+        if fut is not None:
+            fut.cancel()
+        return self.store.update_job(
+            job_id,
+            status="failed",
+            stage="cancelled",
+            completed_at=utc_now_iso(),
+            error={"code": "job_cancelled", "message": "Screening cancelled by user."},
+        )
 
     def shutdown(self, *, wait: bool = True) -> None:
         self._executor.shutdown(wait=wait)
@@ -209,6 +233,8 @@ class JobRunner:
         }
 
     def _execute_job(self, job_id: str, gemini_api_key: str | None = None) -> None:
+        if self._is_cancelled(job_id):
+            return
         job = self.store.get_job(job_id)
         image = self.store.get_image(job["image_id"])
         metadata = image.metadata
@@ -223,6 +249,8 @@ class JobRunner:
                     options=job.get("detection_options") or None,
                 )
             )
+            if self._is_cancelled(job_id):
+                return
 
             self.store.update_job(job_id, stage="geospatial")
             geo_opts = job["geo_options"]
@@ -232,6 +260,8 @@ class JobRunner:
             )
             detections = self.geo_mapper.map_detections(metadata, raw_detections, config=geo_cfg)
             georef_summary = summarize_georeferencing(metadata, detections)
+            if self._is_cancelled(job_id):
+                return
 
             if job.get("require_georeferencing") and georef_summary["coordinate_frame"] != "lunar_local_m":
                 raise UnavailableGeoreferencingError(
@@ -246,6 +276,8 @@ class JobRunner:
                 threshold_config=job["threshold_config"],
             )
             risk_grid = _validate_risk_grid_shape(raw_grid, image.image_id, job["threshold_config"])
+            if self._is_cancelled(job_id):
+                return
 
             landing_advice: dict[str, Any] | None = None
             landing_advice_error: dict[str, Any] | None = None
@@ -279,6 +311,8 @@ class JobRunner:
                         "message": str(advice_exc),
                         "details": {"exception_type": type(advice_exc).__name__},
                     }
+                if self._is_cancelled(job_id):
+                    return
 
             self.store.update_job(
                 job_id,
@@ -293,6 +327,8 @@ class JobRunner:
                 error=None,
             )
         except MoonSafeAPIError as exc:
+            if self._is_cancelled(job_id):
+                return
             self.store.update_job(
                 job_id,
                 status="failed",
@@ -301,6 +337,8 @@ class JobRunner:
                 error={"code": exc.code, "message": exc.message, "details": exc.details},
             )
         except Exception as exc:
+            if self._is_cancelled(job_id):
+                return
             self.store.update_job(
                 job_id,
                 status="failed",

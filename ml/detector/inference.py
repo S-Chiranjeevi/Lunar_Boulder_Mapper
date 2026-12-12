@@ -98,7 +98,7 @@ class _UltralyticsTilePredictor:
             self._model = model
             return self._model
 
-    def _predict_kwargs(self, config: DetectorConfig) -> dict[str, Any]:
+    def _predict_kwargs(self, config: DetectorConfig, *, batch_size: int | None = None) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "imgsz": config.image_size,
             "conf": config.confidence_threshold,
@@ -109,6 +109,8 @@ class _UltralyticsTilePredictor:
         }
         if config.device is not None:
             kwargs["device"] = config.device
+        if batch_size is not None:
+            kwargs["batch"] = batch_size
         return kwargs
 
     @staticmethod
@@ -130,6 +132,25 @@ class _UltralyticsTilePredictor:
         for result in results:
             preds.extend(self._extract_result_preds(result))
         return preds
+
+    def predict_batch(
+        self,
+        tiles_rgb: Sequence[np.ndarray],
+        config: DetectorConfig,
+        *,
+        chunk_size: int = 2,
+    ) -> list[list[dict[str, Any]]]:
+        """Run batched tile prediction in small chunks to speed up CPU scans without OOM."""
+        if not tiles_rgb:
+            return []
+        model = self._load()
+        all_preds: list[list[dict[str, Any]]] = []
+        for start in range(0, len(tiles_rgb), chunk_size):
+            batch = list(tiles_rgb[start : start + chunk_size])
+            results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
+            for result in results:
+                all_preds.append(self._extract_result_preds(result))
+        return all_preds
 
 
 def _run_sahi_inference(
@@ -268,9 +289,13 @@ class BoulderDetector:
                 self.config.tile_overlap_ratio,
             )
             tile_detections: list[dict[str, Any]] = []
-            for win in windows:
-                tile_crop = rgb[win.y0 : win.y1, win.x0 : win.x1]
-                preds = predictor(tile_crop, self.config)
+            tile_crops = [rgb[win.y0 : win.y1, win.x0 : win.x1] for win in windows]
+            if hasattr(predictor, "predict_batch"):
+                batch_preds = predictor.predict_batch(tile_crops, self.config)
+            else:
+                batch_preds = [predictor(tile_crop, self.config) for tile_crop in tile_crops]
+
+            for win, preds in zip(windows, batch_preds):
                 for pred in preds:
                     conf = float(pred["confidence"])
                     if conf < self.config.confidence_threshold:
