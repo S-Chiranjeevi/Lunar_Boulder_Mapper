@@ -24,8 +24,9 @@ def _adaptive_tile_size(image_metadata: Mapping[str, Any] | None) -> int:
     w = int(image_metadata.get("width_px") or 0)
     h = int(image_metadata.get("height_px") or 0)
     max_dim = max(w, h)
-    # Run a single pass for images up to 1280px (4x-9x faster on CPU), and 960px tiles for larger strips.
-    if max_dim <= 1280:
+    # Run a single pass for images up to 1500px (covers 1400x1400 NAC scenes in 1 pass),
+    # and 960px tiles for larger strips.
+    if max_dim <= 1500:
         return max(640, max_dim)
     return 960
 

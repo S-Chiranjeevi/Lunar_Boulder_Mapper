@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -91,6 +92,10 @@ class _UltralyticsTilePredictor:
                 raise DetectorDependencyError(
                     "PyTorch ('torch') and 'ultralytics' are required for YOLO inference."
                 )
+            if os.environ.get("RENDER") or os.environ.get("OMP_NUM_THREADS") == "1":
+                import torch  # type: ignore[import-not-found]
+
+                torch.set_num_threads(1)
             from ultralytics import YOLO  # type: ignore[import-not-found]
 
             model = YOLO(str(self._weights_path))
@@ -138,9 +143,9 @@ class _UltralyticsTilePredictor:
         tiles_rgb: Sequence[np.ndarray],
         config: DetectorConfig,
         *,
-        chunk_size: int = 2,
+        chunk_size: int = 1,
     ) -> list[list[dict[str, Any]]]:
-        """Run batched tile prediction in small chunks to speed up CPU scans without OOM."""
+        """Run memory-safe tile prediction with cached weights (1 tile at a time on CPU)."""
         if not tiles_rgb:
             return []
         model = self._load()
