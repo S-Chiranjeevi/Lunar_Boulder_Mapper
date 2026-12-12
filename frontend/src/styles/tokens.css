@@ -1,0 +1,30 @@
+:root {
+  color-scheme: dark;
+  --ms-bg-canvas: #03060c;
+  --ms-bg-surface: rgba(8, 15, 27, 0.86);
+  --ms-bg-elevated: rgba(14, 24, 42, 0.94);
+  --ms-bg-well: rgba(5, 10, 19, 0.82);
+  --ms-bg-hover: rgba(24, 40, 66, 0.85);
+
+  --ms-border-subtle: rgba(148, 163, 184, 0.16);
+  --ms-border-strong: rgba(56, 189, 248, 0.28);
+  --ms-border-focus: rgba(56, 189, 248, 0.72);
+
+  --ms-text-primary: #e8eef7;
+  --ms-text-secondary: #94a3b8;
+  --ms-text-muted: #64748b;
+
+  --ms-accent: #22b8f0;
+  --ms-accent-hover: #38bdf8;
+  --ms-accent-soft: rgba(56, 189, 248, 0.15);
+
+  /* Cartographic vector overlay & risk semantics */
+  --ms-reticle: #38bdf8;
+  --ms-safe: #34d399;
+  --ms-caution: #f59e0b;
+  --ms-unsafe: #f43f5e;
+  --ms-uncertain: #a48ec7;
+
+  --ms-font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --ms-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

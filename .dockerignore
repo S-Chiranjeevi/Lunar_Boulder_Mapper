@@ -1,0 +1,10 @@
+.git
+.moonsafe_data
+__pycache__
+*.pyc
+node_modules
+frontend/dist
+runs
+models/*.pt
+!models/moonsafe-yolov8n-lunar-100pct-v2.pt
+!.env.example
