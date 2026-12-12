@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Minus, Plus, Route, X } from 'lucide-react';
 import {
   CircleMarker,
   ImageOverlay,
   MapContainer,
+  Pane,
   Polygon,
   Polyline,
   Rectangle,
@@ -23,7 +24,13 @@ import {
   riskCellToLeafletBounds,
   type LunarAffine2D,
 } from './coordinates';
+import type { RecommendedLandingZone } from './landingZones';
 import { hasReliableGsd, resolveFootprintRadiiPx } from './missionTools';
+import {
+  computeTraverseHazardProfile,
+  TRAVERSE_CORRIDOR_RADIUS_M,
+  type TraverseLatLng,
+} from './traverse';
 import type {
   DetectionWithGeo,
   FootprintProbe,
@@ -51,6 +58,10 @@ interface LeafletMapCanvasProps {
   imageAdjustments: ImageAdjustments;
   fitSignal?: number;
   splitCompare?: boolean;
+  traverseMode?: boolean;
+  onChangeTraverseMode?: (active: boolean) => void;
+  landingZones?: RecommendedLandingZone[];
+  focusedLandingZone?: { id: string; nonce: number } | null;
   onSelect: (feature: SelectedMapFeature) => void;
   onPlaceProbe: (centerPx: [number, number]) => void;
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
@@ -144,11 +155,15 @@ function MapViewportController({
   bounds,
   fitNonce,
   focusBounds,
+  landingZones,
+  focusedLandingZone,
 }: {
   imageId: string;
   bounds: [[number, number], [number, number]];
   fitNonce: number;
   focusBounds: [[number, number], [number, number]] | null;
+  landingZones: RecommendedLandingZone[];
+  focusedLandingZone: { id: string; nonce: number } | null;
 }) {
   const map = useMap();
   const lastImageIdRef = useRef<string | null>(null);
@@ -157,9 +172,11 @@ function MapViewportController({
   useEffect(() => {
     if (lastImageIdRef.current !== imageId) {
       lastImageIdRef.current = imageId;
-      map.fitBounds(bounds, { padding: [20, 20] });
+      if (!focusedLandingZone) {
+        map.fitBounds(bounds, { padding: [20, 20] });
+      }
     }
-  }, [map, imageId, bounds]);
+  }, [map, imageId, bounds, focusedLandingZone]);
 
   useEffect(() => {
     if (fitNonce > lastFitNonceRef.current) {
@@ -174,32 +191,45 @@ function MapViewportController({
     }
   }, [map, focusBounds]);
 
+  useEffect(() => {
+    if (!focusedLandingZone) return;
+    const zone = landingZones.find((z) => z.id === focusedLandingZone.id);
+    if (!zone) return;
+    map.flyToBounds(zone.leafletBounds, { padding: [70, 70], maxZoom: 3, duration: 0.55 });
+  }, [map, focusedLandingZone, landingZones]);
+
   return null;
 }
 
 function MapInteractionHandler({
   toolMode,
+  traverseMode,
   imageMetadata,
   canvasFrame,
   affine,
   onCursorMove,
   onPlaceProbe,
   onAddTraverseWaypoint,
+  onPlaceTraversePoint,
 }: {
   toolMode: MapToolMode;
+  traverseMode: boolean;
   imageMetadata: ImageMetadata;
   canvasFrame: 'image_px' | 'lunar_local_m';
   affine: LunarAffine2D | null;
   onCursorMove: (lat: number, lng: number) => void;
   onPlaceProbe: (centerPx: [number, number]) => void;
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
+  onPlaceTraversePoint: (pt: TraverseLatLng) => void;
 }) {
   useMapEvents({
     mousemove(e) {
       onCursorMove(e.latlng.lat, e.latlng.lng);
     },
     click(e) {
-      if (toolMode === 'probe') {
+      if (traverseMode) {
+        onPlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+      } else if (toolMode === 'probe') {
         onPlaceProbe(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
@@ -298,7 +328,7 @@ function DynamicScaleBar({
   }, [map, imageMetadata, canvasFrame]);
 
   return (
-    <div className="pointer-events-none absolute bottom-2.5 right-2.5 z-[450] flex flex-col items-end gap-1 rounded bg-[rgba(17,18,16,0.9)] border border-[var(--ms-border-subtle)] px-2.5 py-1.5 font-mono text-[10px] text-[#efece3] tabular-nums">
+    <div className="pointer-events-none flex flex-col items-end gap-1 rounded-[4px] bg-[#111317]/95 border border-white/15 px-2.5 py-1.5 font-mono text-[10px] text-[#efece3] tabular-nums shadow-lg">
       <span>{bar.label}</span>
       <div
         className="h-1.5 border-x border-b border-[#efece3]"
@@ -325,6 +355,10 @@ export function LeafletMapCanvas({
   imageAdjustments,
   fitSignal = 0,
   splitCompare = false,
+  traverseMode: controlledTraverseMode,
+  onChangeTraverseMode,
+  landingZones = [],
+  focusedLandingZone = null,
   onSelect,
   onPlaceProbe,
   onAddTraverseWaypoint,
@@ -335,8 +369,27 @@ export function LeafletMapCanvas({
   const [masterMap, setMasterMap] = useState<L.Map | null>(null);
   const [splitPct, setSplitPct] = useState(50);
   const [draggingSplit, setDraggingSplit] = useState(false);
+  const [internalTraverseMode, setInternalTraverseMode] = useState(false);
+  const [traversePoints, setTraversePoints] = useState<TraverseLatLng[]>([]);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const combinedFitNonce = localFitNonce + fitSignal;
+
+  const isTraverseActive = controlledTraverseMode ?? internalTraverseMode;
+  const setTraverseActive = (next: boolean) => {
+    if (onChangeTraverseMode) {
+      onChangeTraverseMode(next);
+    } else {
+      setInternalTraverseMode(next);
+    }
+  };
+
+  useEffect(() => {
+    setTraversePoints([]);
+  }, [imageMetadata.image_id]);
+
+  function handlePlaceTraversePoint(pt: TraverseLatLng) {
+    setTraversePoints((prev) => (prev.length === 1 ? [prev[0], pt] : [pt]));
+  }
 
   useEffect(() => {
     if (!draggingSplit) return;
@@ -459,6 +512,19 @@ export function LeafletMapCanvas({
     return polys;
   }, [traverseWaypointsPx, traverseCorridorHalfWidthPx, imageMetadata, canvasFrame, affine]);
 
+  const traverseProfile = useMemo(() => {
+    if (traversePoints.length < 2) return null;
+    return computeTraverseHazardProfile(
+      traversePoints[0],
+      traversePoints[1],
+      imageMetadata,
+      canvasFrame,
+      affine,
+      riskGrid,
+      visibleDetections,
+    );
+  }, [traversePoints, imageMetadata, canvasFrame, affine, riskGrid, visibleDetections]);
+
   const cursorReadout = useMemo(() => {
     if (!cursor) {
       return canvasFrame === 'lunar_local_m'
@@ -480,8 +546,8 @@ export function LeafletMapCanvas({
 
   return (
     <div
-      className={`ms-nac-map h-full w-full flex flex-col relative rounded-[6px] overflow-hidden border border-[var(--ms-border-strong)] bg-[#04070d] ${
-        toolMode !== 'select' ? 'ms-map-crosshair' : ''
+      className={`ms-nac-map h-full w-full flex flex-col relative rounded-[6px] overflow-hidden border border-white/[0.14] bg-black ${
+        toolMode !== 'select' || isTraverseActive ? 'ms-map-crosshair' : ''
       }`}
     >
       <div ref={mapStageRef} className="relative flex-1 min-h-[480px] w-full">
@@ -490,43 +556,181 @@ export function LeafletMapCanvas({
           .ms-map-crosshair .leaflet-container { cursor: crosshair !important; }
         `}</style>
 
-        {/* Fit-to-image button */}
-        <button
-          type="button"
-          onClick={() => setLocalFitNonce((n) => n + 1)}
-          className="absolute bottom-2.5 right-2.5 z-[450] inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium bg-[rgba(8,15,27,0.92)] hover:bg-[var(--ms-bg-hover)] text-[#e8eef7] border border-[var(--ms-border-strong)] cursor-pointer"
-          title="Fit NAC image to viewport (F)"
-        >
-          <Maximize2 className="w-3 h-3 text-[var(--ms-accent)]" />
-          <span>Fit</span>
-        </button>
+        {/* Top-right NASA matte-carbon zoom & fit controls */}
+        <div className="absolute top-3 right-3 z-[500] flex flex-col gap-1 p-1 rounded-[6px] bg-[#111317]/95 backdrop-blur-md border border-white/[0.14] shadow-lg">
+          <button
+            type="button"
+            onClick={() => masterMap?.zoomIn()}
+            className="w-7 h-7 rounded-[4px] flex items-center justify-center text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => masterMap?.zoomOut()}
+            className="w-7 h-7 rounded-[4px] flex items-center justify-center text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
+            <Minus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setLocalFitNonce((n) => n + 1)}
+            className="w-7 h-7 rounded-[4px] flex items-center justify-center text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
+            title="Fit NAC image to viewport (F)"
+            aria-label="Fit NAC image to viewport"
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-[#d83933]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setTraverseActive(!isTraverseActive)}
+            aria-pressed={isTraverseActive}
+            className={`w-7 h-7 rounded-[4px] flex items-center justify-center transition cursor-pointer ${
+              isTraverseActive
+                ? 'bg-[#d83933] text-white'
+                : 'text-slate-200 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Toggle Point-to-Point Traverse Planner"
+            aria-label="Toggle Traverse Planner"
+          >
+            <Route className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
         {/* Active Mode Indicator */}
-        {toolMode !== 'select' && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded bg-[rgba(8,15,27,0.94)] border border-[var(--ms-accent)]/60 text-[11px] font-mono text-[#e8eef7]">
-            {toolMode === 'probe'
-              ? 'Click map to position landing footprint probe'
-              : 'Click map to drop rover traverse waypoints'}
+        {(toolMode !== 'select' || isTraverseActive) && (
+          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-[4px] bg-[#111317]/95 border border-[#d83933]/70 text-[11px] font-mono text-slate-100 shadow-lg">
+            {isTraverseActive
+              ? 'TRAVERSE PLANNER · Click two points on the map for START & WAYPOINT'
+              : toolMode === 'probe'
+                ? 'Click map to position landing footprint probe'
+                : 'Click map to drop rover traverse waypoints'}
           </div>
         )}
 
-        {/* Bottom-left Legend */}
-        <div className="absolute bottom-2.5 left-2.5 z-[450] flex flex-wrap items-center gap-2.5 px-2.5 py-1 rounded bg-[rgba(8,15,27,0.9)] border border-[var(--ms-border-subtle)] text-[11px] font-mono text-[#94a3b8] pointer-events-none">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#5bb58b]" /> safe
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#dda84d]" /> caution
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#dc685c]" /> unsafe
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[#a48ec7]" /> uncertain
-          </span>
-          <span className="inline-flex items-center gap-1.5 border-l border-[var(--ms-border-subtle)] pl-2.5 text-[#e8eef7]">
-            <span className="w-2.5 h-2.5 border border-[#4cc9f0] bg-[#4cc9f0]/15 inline-block" /> boulder
-          </span>
+        {/* Bottom-Left Traverse HUD Card */}
+        {(isTraverseActive || traversePoints.length > 0) && (
+          <div className="absolute bottom-3 left-3 z-[500] max-w-[330px] w-[calc(100%-1.5rem)] sm:w-[310px] pointer-events-auto rounded-[6px] bg-[#111317]/95 backdrop-blur-md border border-white/15 px-3 py-2.5 text-[11px] text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#d83933]" />
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-300">
+                  Traverse Profile
+                </span>
+              </div>
+              {traversePoints.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTraversePoints([])}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-black border border-white/20 hover:border-[#d83933] text-[10px] font-mono text-slate-200 hover:text-white transition cursor-pointer"
+                >
+                  <X className="w-3 h-3 text-[#d83933]" />
+                  <span>Clear Path</span>
+                </button>
+              )}
+            </div>
+
+            {traversePoints.length === 0 ? (
+              <p className="mt-2 text-[11px] text-slate-300 leading-snug">
+                Click any point on the 2D map to place <span className="font-mono text-white">START</span>.
+              </p>
+            ) : traversePoints.length === 1 ? (
+              <p className="mt-2 text-[11px] text-slate-300 leading-snug">
+                <span className="font-mono text-[#ff8b86]">START</span> pinned. Click a second
+                point for <span className="font-mono text-white">WAYPOINT</span>.
+              </p>
+            ) : (
+              traverseProfile && (
+                <div className="mt-2 flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">Traverse Distance</span>
+                    <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                      {traverseProfile.distanceM.toFixed(1)} m
+                    </span>
+                  </div>
+
+                  {/* Segmented Risk Crossing Bar */}
+                  <div className="h-1.5 w-full rounded-[2px] bg-black/80 overflow-hidden flex">
+                    <div
+                      className="bg-emerald-500 h-full"
+                      style={{ width: `${traverseProfile.safePct}%` }}
+                    />
+                    <div
+                      className="bg-amber-400 h-full"
+                      style={{ width: `${traverseProfile.cautionPct}%` }}
+                    />
+                    <div
+                      className="bg-[#d83933] h-full"
+                      style={{ width: `${traverseProfile.unsafePct}%` }}
+                    />
+                    <div
+                      className="bg-violet-500 h-full"
+                      style={{ width: `${traverseProfile.uncertainPct}%` }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px] tabular-nums">
+                    <div className="rounded-[3px] bg-black/60 border border-white/10 px-1.5 py-1">
+                      <div className="text-emerald-400">SAFE</div>
+                      <div className="text-white font-semibold">
+                        {traverseProfile.safePct.toFixed(0)}%
+                      </div>
+                    </div>
+                    <div className="rounded-[3px] bg-black/60 border border-white/10 px-1.5 py-1">
+                      <div className="text-amber-300">CAUTION</div>
+                      <div className="text-white font-semibold">
+                        {traverseProfile.cautionPct.toFixed(0)}%
+                      </div>
+                    </div>
+                    <div className="rounded-[3px] bg-black/60 border border-white/10 px-1.5 py-1">
+                      <div className="text-[#ff8b86]">UNSAFE</div>
+                      <div className="text-white font-semibold">
+                        {traverseProfile.unsafePct.toFixed(0)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/10">
+                    <span className="text-slate-400">
+                      Boulders within {TRAVERSE_CORRIDOR_RADIUS_M} m corridor
+                    </span>
+                    <span
+                      className={`font-mono font-semibold tabular-nums ${
+                        traverseProfile.corridorBoulderCount > 0 ? 'text-[#ff8b86]' : 'text-emerald-300'
+                      }`}
+                    >
+                      {traverseProfile.corridorBoulderCount}
+                    </span>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        )}
+
+        {/* Bottom-right Legend */}
+        <div className="pointer-events-none absolute bottom-3 right-3 z-[450] flex flex-col items-end gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5 px-2.5 py-1 rounded-[4px] bg-[#111317]/95 border border-white/15 text-[11px] font-mono text-[#94a3b8] shadow-lg">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#5bb58b]" /> safe
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#dda84d]" /> caution
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#dc685c]" /> unsafe
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#a48ec7]" /> uncertain
+            </span>
+            <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-[#efece3]">
+              <span className="w-2.5 h-2.5 border border-[#4cc9f0] bg-[#4cc9f0]/15 inline-block" /> boulder
+            </span>
+          </div>
         </div>
 
         {/* Synchronized Split-Compare Raw Orbiter Layer */}
@@ -586,10 +790,11 @@ export function LeafletMapCanvas({
           minZoom={-4}
           maxZoom={6}
           zoomSnap={0.25}
+          zoomControl={false}
           preferCanvas
           attributionControl={false}
           className="h-full w-full"
-          style={{ background: '#04070d' }}
+          style={{ background: '#000000' }}
         >
           <MapInstanceBridge onMapReady={setMasterMap} />
           <MapViewportController
@@ -597,17 +802,23 @@ export function LeafletMapCanvas({
             bounds={imageBounds}
             fitNonce={combinedFitNonce}
             focusBounds={focusedDetectionBounds}
+            landingZones={landingZones}
+            focusedLandingZone={focusedLandingZone}
           />
         <MapInteractionHandler
           toolMode={toolMode}
+          traverseMode={isTraverseActive}
           imageMetadata={imageMetadata}
           canvasFrame={canvasFrame}
           affine={affine}
           onCursorMove={(lat, lng) => setCursor({ lat, lng })}
           onPlaceProbe={onPlaceProbe}
           onAddTraverseWaypoint={onAddTraverseWaypoint}
+          onPlaceTraversePoint={handlePlaceTraversePoint}
         />
-        <DynamicScaleBar imageMetadata={imageMetadata} canvasFrame={canvasFrame} />
+        <div className="pointer-events-none absolute bottom-12 right-3 z-[450]">
+          <DynamicScaleBar imageMetadata={imageMetadata} canvasFrame={canvasFrame} />
+        </div>
 
         {layers.showImage && (
           <ImageOverlay url={previewUrl} bounds={imageBounds} opacity={layers.imageOpacity} />
@@ -651,12 +862,17 @@ export function LeafletMapCanvas({
                 fillOpacity: isSelected ? Math.min(0.7, layers.riskOpacity + 0.2) : layers.riskOpacity,
               }}
               eventHandlers={{
-                click: () => {
+                click: (e) => {
+                  if (isTraverseActive) {
+                    L.DomEvent.stopPropagation(e);
+                    handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                    return;
+                  }
                   if (toolMode === 'select') onSelect({ kind: 'risk_cell', cell });
                 },
               }}
             >
-              {toolMode === 'select' && (
+              {toolMode === 'select' && !isTraverseActive && (
                 <Tooltip sticky>
                   <span className="font-mono text-[11px]">
                     {cell.cell_id} · {cell.class.toUpperCase()} · {cell.boulder_count} boulders
@@ -706,12 +922,17 @@ export function LeafletMapCanvas({
                     fillOpacity: active ? 0.25 : 0.06,
                   }}
                   eventHandlers={{
-                    click: () => {
+                    click: (e) => {
+                      if (isTraverseActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
                       if (toolMode === 'select') onSelect({ kind: 'detection', detection: det });
                     },
                   }}
                 >
-                  {toolMode === 'select' && (
+                  {toolMode === 'select' && !isTraverseActive && (
                     <Tooltip sticky>
                       <span className="font-mono text-[11px]">
                         {det.estimated_size_m !== null
@@ -732,7 +953,12 @@ export function LeafletMapCanvas({
                       fillOpacity: 0.95,
                     }}
                     eventHandlers={{
-                      click: () => {
+                      click: (e) => {
+                        if (isTraverseActive) {
+                          L.DomEvent.stopPropagation(e);
+                          handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                          return;
+                        }
                         if (toolMode === 'select') onSelect({ kind: 'detection', detection: det });
                       },
                     }}
@@ -780,7 +1006,12 @@ export function LeafletMapCanvas({
                     fillOpacity: isSelected ? 0.24 : isWinner ? 0.16 : 0.08,
                   }}
                   eventHandlers={{
-                    click: () => {
+                    click: (e) => {
+                      if (isTraverseActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
                       if (toolMode === 'select') onSelectLandingCandidate?.(cand);
                     },
                   }}
@@ -803,7 +1034,12 @@ export function LeafletMapCanvas({
                     weight: 1.5,
                   }}
                   eventHandlers={{
-                    click: () => {
+                    click: (e) => {
+                      if (isTraverseActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
                       if (toolMode === 'select') onSelectLandingCandidate?.(cand);
                     },
                   }}
@@ -847,6 +1083,101 @@ export function LeafletMapCanvas({
             }}
           />
         )}
+
+        {/* Autonomous 3x3 Safe-Landing Zone Recommender Markers */}
+        <Pane name="landingZonePane" style={{ zIndex: 465 }}>
+          {landingZones.map((zone) => {
+            const isFocused = focusedLandingZone?.id === zone.id;
+            return (
+              <span key={zone.id}>
+                <Rectangle
+                  bounds={zone.leafletBounds}
+                  pane="landingZonePane"
+                  pathOptions={{
+                    color: isFocused ? '#ffffff' : '#10b981',
+                    weight: isFocused ? 2.5 : 1.75,
+                    dashArray: '5 4',
+                    fillColor: '#10b981',
+                    fillOpacity: isFocused ? 0.22 : 0.12,
+                  }}
+                />
+                <CircleMarker
+                  center={zone.leafletCenter}
+                  radius={isFocused ? 7 : 5.5}
+                  pane="landingZonePane"
+                  pathOptions={{
+                    color: '#ffffff',
+                    weight: 2,
+                    fillColor: zone.id === 'LZ-1' ? '#10b981' : '#d83933',
+                    fillOpacity: 1,
+                  }}
+                  eventHandlers={{
+                    click: (e) => {
+                      if (isTraverseActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
+                      masterMap?.flyToBounds(zone.leafletBounds, {
+                        padding: [70, 70],
+                        maxZoom: 3,
+                        duration: 0.55,
+                      });
+                    },
+                  }}
+                >
+                  <Tooltip
+                    permanent
+                    direction="top"
+                    offset={[0, -8]}
+                    className="!bg-[#111317] !text-white !border !border-emerald-400/80 !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+                  >
+                    {zone.id} · {zone.clearPct.toFixed(0)}%
+                  </Tooltip>
+                </CircleMarker>
+              </span>
+            );
+          })}
+        </Pane>
+
+        {/* Point-to-Point Traverse Planner Pins & Dashed Vermilion Line */}
+        <Pane name="traverseOverlayPane" style={{ zIndex: 470 }}>
+          {traversePoints.length === 2 && (
+            <Polyline
+              positions={traversePoints}
+              pane="traverseOverlayPane"
+              pathOptions={{
+                color: '#d83933',
+                weight: 2.75,
+                dashArray: '6 5',
+                opacity: 0.95,
+              }}
+            />
+          )}
+          {traversePoints.map((pt, idx) => (
+            <CircleMarker
+              key={`traverse_pin_${idx}`}
+              center={pt}
+              radius={6}
+              pane="traverseOverlayPane"
+              pathOptions={{
+                color: '#ffffff',
+                weight: 2,
+                fillColor: '#d83933',
+                fillOpacity: 1,
+              }}
+            >
+              <Tooltip
+                permanent
+                direction="top"
+                offset={[0, -8]}
+                className="!bg-[#111317] !text-white !border !border-[#d83933] !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+              >
+                {idx === 0 ? 'START' : 'WAYPOINT'}
+              </Tooltip>
+            </CircleMarker>
+          ))}
+        </Pane>
 
         {/* Traverse Corridor & Waypoints */}
         {traverseSegmentCorridors.map((poly, idx) => (

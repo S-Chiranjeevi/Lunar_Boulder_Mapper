@@ -105,7 +105,7 @@
   outline: none;
   border-color: var(--ms-accent);
   box-shadow: 0 0 0 2px var(--ms-accent-soft);
-  background-color: #07101e;
+  background-color: #111317;
 }
 
 /* Buttons */
@@ -115,19 +115,19 @@
   justify-content: center;
   gap: 0.45rem;
   background-color: var(--ms-accent);
-  color: #03111d;
+  color: #ffffff;
   font-weight: 700;
   font-size: 0.8125rem;
   padding: 0.5rem 0.9rem;
   border-radius: 5px;
-  border: 1px solid rgba(186, 230, 253, 0.35);
-  box-shadow: 0 0 18px rgba(34, 184, 240, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 18px rgba(216, 57, 51, 0.28);
   cursor: pointer;
   transition: background-color 120ms ease, opacity 120ms ease;
 }
 
 .ms-btn-primary:hover:not(:disabled) {
-  background-color: var(--ms-accent-hover);
+  background-color: #b92b27;
 }
 
 .ms-btn-primary:disabled {
@@ -199,9 +199,9 @@ input[type='range'].ms-slider::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #22b8f0;
-  border: 2px solid #040914;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+  background: #d83933;
+  border: 2px solid #111317;
+  box-shadow: 0 0 8px rgba(216, 57, 51, 0.65);
   cursor: pointer;
 }
 
@@ -209,9 +209,9 @@ input[type='range'].ms-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #22b8f0;
-  border: 2px solid #040914;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+  background: #d83933;
+  border: 2px solid #111317;
+  box-shadow: 0 0 8px rgba(216, 57, 51, 0.65);
   cursor: pointer;
 }
 
@@ -517,10 +517,10 @@ input[type='range'].ms-slider::-moz-range-thumb {
   background: rgba(168, 164, 152, 0.38);
 }
 
-/* Leaflet overrides for MoonSafe Lunar Obsidian theme */
+/* Leaflet overrides for MoonSafe NASA matte-carbon theme */
 .leaflet-container {
   font-family: var(--ms-font-sans);
-  background: #0a0b09 !important;
+  background: #000000 !important;
 }
 .leaflet-control-zoom {
   border: 1px solid var(--ms-border-strong) !important;
@@ -529,7 +529,7 @@ input[type='range'].ms-slider::-moz-range-thumb {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
 }
 .leaflet-control-zoom a {
-  background-color: rgba(22, 23, 20, 0.94) !important;
+  background-color: rgba(17, 19, 23, 0.94) !important;
   color: var(--ms-text-primary) !important;
   border-color: var(--ms-border-subtle) !important;
   width: 28px !important;
@@ -542,7 +542,7 @@ input[type='range'].ms-slider::-moz-range-thumb {
   color: var(--ms-accent) !important;
 }
 .leaflet-tooltip {
-  background-color: rgba(17, 18, 16, 0.95) !important;
+  background-color: rgba(17, 19, 23, 0.96) !important;
   border: 1px solid var(--ms-border-strong) !important;
   color: var(--ms-text-primary) !important;
   border-radius: 4px !important;

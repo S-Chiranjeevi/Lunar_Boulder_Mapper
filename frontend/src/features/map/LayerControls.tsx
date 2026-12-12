@@ -1,4 +1,4 @@
-import { Layers, SlidersHorizontal } from 'lucide-react';
+import { Layers, Route, SlidersHorizontal } from 'lucide-react';
 import type { RiskClass } from '../../app/types/contracts';
 import type { MapLayerState } from './types';
 
@@ -9,6 +9,8 @@ interface LayerControlsProps {
   cellCount: number;
   landingCandidateCount?: number;
   classCounts?: Record<RiskClass, number> | null;
+  traverseActive?: boolean;
+  onToggleTraverse?: () => void;
 }
 
 const RISK_CLASS_LABELS: Array<{ key: RiskClass; label: string; color: string }> = [
@@ -25,6 +27,8 @@ export function LayerControls({
   cellCount,
   landingCandidateCount = 0,
   classCounts,
+  traverseActive = false,
+  onToggleTraverse,
 }: LayerControlsProps) {
   function toggleRiskClass(cls: RiskClass) {
     onChange({
@@ -54,7 +58,7 @@ export function LayerControls({
             type="checkbox"
             checked={layers.showImage}
             onChange={(e) => onChange({ ...layers, showImage: e.target.checked })}
-            className="accent-[#d9905b]"
+            className="accent-[#d83933]"
           />
         </label>
 
@@ -69,7 +73,7 @@ export function LayerControls({
                 step={0.05}
                 value={layers.imageOpacity}
                 onChange={(e) => onChange({ ...layers, imageOpacity: Number(e.target.value) })}
-                className="w-24 accent-[#d9905b]"
+                className="w-24 accent-[#d83933]"
               />
               <span className="font-mono tabular-nums w-8 text-right">
                 {Math.round(layers.imageOpacity * 100)}%
@@ -89,7 +93,7 @@ export function LayerControls({
             type="checkbox"
             checked={layers.showDetections}
             onChange={(e) => onChange({ ...layers, showDetections: e.target.checked })}
-            className="accent-[#d9905b]"
+            className="accent-[#d83933]"
           />
         </label>
 
@@ -106,7 +110,7 @@ export function LayerControls({
                 onChange={(e) =>
                   onChange({ ...layers, minDetectionConfidence: Number(e.target.value) })
                 }
-                className="w-24 accent-[#d9905b]"
+                className="w-24 accent-[#d83933]"
               />
               <span className="font-mono tabular-nums w-8 text-right">
                 {layers.minDetectionConfidence.toFixed(2)}
@@ -126,7 +130,7 @@ export function LayerControls({
             type="checkbox"
             checked={layers.showRiskGrid}
             onChange={(e) => onChange({ ...layers, showRiskGrid: e.target.checked })}
-            className="accent-[#d9905b]"
+            className="accent-[#d83933]"
           />
         </label>
 
@@ -145,7 +149,7 @@ export function LayerControls({
                   step={0.05}
                   value={layers.riskOpacity}
                   onChange={(e) => onChange({ ...layers, riskOpacity: Number(e.target.value) })}
-                  className="w-24 accent-[#d9905b]"
+                  className="w-24 accent-[#d83933]"
                 />
                 <span className="font-mono tabular-nums w-8 text-right">
                   {Math.round(layers.riskOpacity * 100)}%
@@ -188,7 +192,7 @@ export function LayerControls({
         )}
       </div>
 
-      {/* Coordinate Graticule */}
+      {/* Coordinate Graticule & Landing Zones */}
       <div className="ms-well p-2.5 flex flex-col gap-2">
         <label className="flex items-center justify-between gap-2 cursor-pointer">
           <span className="text-[#efece3] font-medium">Coordinate Graticule</span>
@@ -196,7 +200,7 @@ export function LayerControls({
             type="checkbox"
             checked={layers.showGraticule}
             onChange={(e) => onChange({ ...layers, showGraticule: e.target.checked })}
-            className="accent-[#d9905b]"
+            className="accent-[#d83933]"
           />
         </label>
         <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -207,10 +211,34 @@ export function LayerControls({
             type="checkbox"
             checked={layers.showLandingZones}
             onChange={(e) => onChange({ ...layers, showLandingZones: e.target.checked })}
-            className="accent-[#d9905b]"
+            className="accent-[#d83933]"
           />
         </label>
       </div>
+
+      {/* Point-to-Point Traverse Planner Toggle */}
+      {onToggleTraverse && (
+        <div className="ms-well p-2.5">
+          <button
+            type="button"
+            onClick={onToggleTraverse}
+            aria-pressed={traverseActive}
+            className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] border text-[11px] font-medium transition cursor-pointer ${
+              traverseActive
+                ? 'bg-[#d83933] border-[#d83933] text-white font-semibold'
+                : 'bg-[#111317] border-white/15 text-slate-200 hover:border-white/35'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Route className="w-3.5 h-3.5" />
+              <span>Traverse Planner</span>
+            </span>
+            <span className="font-mono text-[9px] uppercase tracking-wider opacity-90">
+              {traverseActive ? 'ACTIVE' : 'OFF'}
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

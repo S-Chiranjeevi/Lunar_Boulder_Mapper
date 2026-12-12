@@ -917,7 +917,13 @@ export function AnalysisMapViewer({
                 </div>
               )}
 
-              <InspectionPanel selected={selected} onClear={() => setSelected(null)} />
+              <InspectionPanel
+                selected={selected}
+                onClear={() => setSelected(null)}
+                activeProfile={activeProfile}
+                riskGrid={activeGrid}
+                imageMetadata={imageMetadata}
+              />
 
               <div className="border-t border-[var(--ms-border-subtle)] pt-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
