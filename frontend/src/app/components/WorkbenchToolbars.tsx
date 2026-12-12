@@ -1,9 +1,15 @@
 import {
+  Activity,
+  Columns2,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  Grid3X3,
+  Route,
   Crosshair,
 } from 'lucide-react';
 import type { ImageMetadata } from '../types/contracts';
+import type { MapLayerState } from '../../features/map/types';
 
 export type WorkbenchViewMode = '3d_orbit' | '3d_surface' | '2d_map' | 'rover_monitor';
 
@@ -25,6 +31,16 @@ interface TelemetrySceneBarProps {
   variant: 'desktop' | 'mobile';
   showSceneCycle?: boolean;
   showModeTabs?: boolean;
+  layers: MapLayerState;
+  onChangeLayers: (next: MapLayerState) => void;
+  detectionCount: number;
+  riskGridCount: number;
+  splitCompare: boolean;
+  onToggleSplitCompare: () => void;
+  traverseMode: boolean;
+  onToggleTraverse: () => void;
+  crossSectionMode: boolean;
+  onToggleCrossSection: () => void;
 }
 
 /**
@@ -39,6 +55,18 @@ export function TelemetrySceneBar({
   onCycleScene,
   onSelectViewMode,
   variant,
+  showSceneCycle = true,
+  showModeTabs = true,
+  layers,
+  onChangeLayers,
+  detectionCount,
+  riskGridCount,
+  splitCompare,
+  onToggleSplitCompare,
+  traverseMode,
+  onToggleTraverse,
+  crossSectionMode,
+  onToggleCrossSection,
 }: TelemetrySceneBarProps) {
   const isMobile = variant === 'mobile';
   const subtitle = selectedImage
@@ -49,8 +77,8 @@ export function TelemetrySceneBar({
     <div
       className={
         isMobile
-          ? 'bg-[#0c1424]/92 backdrop-blur-md rounded-2xl px-4 py-3.5 border border-slate-700/70 flex flex-col gap-3 w-full shadow-lg'
-          : 'bg-[#0c1424]/92 backdrop-blur-md rounded-xl px-3 py-1.5 border border-slate-700/70 flex items-center gap-3 shadow-lg'
+          ? 'bg-[#101a32]/92 backdrop-blur-md rounded-2xl px-4 py-3.5 border border-slate-700/70 flex flex-col gap-3 w-full shadow-lg'
+          : 'bg-[#101a32]/92 backdrop-blur-md rounded-xl px-3 py-1.5 border border-slate-700/70 flex flex-nowrap items-center gap-3 shadow-lg max-w-[calc(100vw-1rem)] overflow-x-auto'
       }
     >
       <div className={`flex items-center justify-between ${isMobile ? 'gap-3' : 'gap-2'} min-w-0`}>
@@ -82,7 +110,7 @@ export function TelemetrySceneBar({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 lg:gap-1 shrink-0">
+        {showSceneCycle && <div className="flex items-center gap-2 lg:gap-1 shrink-0">
           <button
             type="button"
             onClick={() => onCycleScene(-1)}
@@ -101,11 +129,11 @@ export function TelemetrySceneBar({
           >
             <ChevronRight className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
           </button>
-        </div>
+        </div>}
       </div>
 
-      <div
-        className={`rounded-xl lg:rounded-lg bg-[#070d19]/85 lg:bg-[#070d19]/80 border border-slate-800 p-1.5 lg:p-0.5 text-sm sm:text-base lg:font-mono lg:text-[10.5px] font-medium ${
+      {showModeTabs && <div
+        className={`rounded-xl lg:rounded-lg bg-[#090e20]/85 lg:bg-[#090e20]/80 border border-slate-800 p-1.5 lg:p-0.5 text-sm sm:text-base lg:font-mono lg:text-[10.5px] font-medium ${
           isMobile ? 'grid grid-cols-4 gap-1.5 w-full' : 'inline-flex shrink-0'
         }`}
       >
@@ -131,6 +159,28 @@ export function TelemetrySceneBar({
               : tab.label}
           </button>
         ))}
+      </div>}
+
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-slate-700/60 pt-2 text-xs lg:border-t-0 lg:border-l lg:pt-0 lg:pl-2 lg:text-[11px]">
+        <button type="button" aria-pressed={layers.showImage} onClick={() => onChangeLayers({ ...layers, showImage: !layers.showImage })} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 transition-colors ${layers.showImage ? 'border-sky-400/50 bg-sky-500/15 text-sky-100' : 'border-slate-700 text-slate-300 hover:border-sky-400/50'}`}>
+          <Eye className="h-4 w-4" /><span>Raw Orbiter</span>
+        </button>
+        <button type="button" aria-pressed={layers.showDetections} onClick={() => onChangeLayers({ ...layers, showDetections: !layers.showDetections })} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 transition-colors ${layers.showDetections ? 'border-sky-400/50 bg-sky-500/15 text-sky-100' : 'border-slate-700 text-slate-300 hover:border-sky-400/50'}`}>
+          <Crosshair className="h-4 w-4" /><span>YOLO Detections ({detectionCount})</span>
+        </button>
+        <button type="button" aria-pressed={layers.showRiskGrid} onClick={() => onChangeLayers({ ...layers, showRiskGrid: !layers.showRiskGrid })} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 transition-colors ${layers.showRiskGrid ? 'border-sky-400/50 bg-sky-500/15 text-sky-100' : 'border-slate-700 text-slate-300 hover:border-sky-400/50'}`}>
+          <Grid3X3 className="h-4 w-4" /><span>Hazard Grid ({riskGridCount})</span>
+        </button>
+        <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-slate-700" />
+        <button type="button" aria-pressed={splitCompare} onClick={onToggleSplitCompare} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors ${splitCompare ? 'bg-sky-500/15 text-sky-100' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
+          <Columns2 className="h-4 w-4" /><span>Split</span>
+        </button>
+        <button type="button" aria-pressed={traverseMode} onClick={onToggleTraverse} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors ${traverseMode ? 'bg-sky-500/15 text-sky-100' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
+          <Route className="h-4 w-4" /><span>Traverse</span>
+        </button>
+        <button type="button" aria-pressed={crossSectionMode} onClick={onToggleCrossSection} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors ${crossSectionMode ? 'bg-sky-500/15 text-sky-100' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
+          <Activity className="h-4 w-4" /><span>Cross-Section Profile</span>
+        </button>
       </div>
     </div>
   );

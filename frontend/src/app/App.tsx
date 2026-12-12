@@ -1192,6 +1192,31 @@ export function App() {
     if (mode === '2d_map') setFitSignal((n) => n + 1);
   };
 
+  const showMapTools = () => {
+    setViewMode('2d_map');
+    setFitSignal((n) => n + 1);
+  };
+  const handleTopLayerChange = (next: typeof layers) => {
+    setLayers(next);
+    showMapTools();
+  };
+  const handleToggleSplitCompare = () => {
+    showMapTools();
+    setSplitCompare((prev) => !prev);
+  };
+  const handleToggleTraverse = () => {
+    showMapTools();
+    setTraverseMode((prev) => {
+      const next = !prev;
+      if (next) setCrossSectionMode(false);
+      return next;
+    });
+  };
+  const handleToggleCrossSection = () => {
+    showMapTools();
+    handleSetCrossSectionMode(!crossSectionMode);
+  };
+
   return (
     <div className="moonsafe-space min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#060818] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar */}
@@ -1298,6 +1323,16 @@ export function App() {
             variant="desktop"
             showSceneCycle={false}
             showModeTabs
+            layers={layers}
+            onChangeLayers={handleTopLayerChange}
+            detectionCount={filteredDetections.length}
+            riskGridCount={activeGrid?.cells.length ?? 0}
+            splitCompare={splitCompare}
+            onToggleSplitCompare={handleToggleSplitCompare}
+            traverseMode={traverseMode}
+            onToggleTraverse={handleToggleTraverse}
+            crossSectionMode={crossSectionMode}
+            onToggleCrossSection={handleToggleCrossSection}
           />
         </div>
       )}
@@ -1313,6 +1348,16 @@ export function App() {
           onCycleScene={cycleScene}
           onSelectViewMode={handleSelectViewMode}
           variant="mobile"
+          layers={layers}
+          onChangeLayers={handleTopLayerChange}
+          detectionCount={filteredDetections.length}
+          riskGridCount={activeGrid?.cells.length ?? 0}
+          splitCompare={splitCompare}
+          onToggleSplitCompare={handleToggleSplitCompare}
+          traverseMode={traverseMode}
+          onToggleTraverse={handleToggleTraverse}
+          crossSectionMode={crossSectionMode}
+          onToggleCrossSection={handleToggleCrossSection}
         />
       </div>
 
@@ -1334,7 +1379,7 @@ export function App() {
                 ? 'relative lg:absolute lg:inset-0'
                 : 'absolute inset-0'
             } z-0 transition-all duration-200 ${
-              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[476px]' : ''
+              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[516px]' : ''
             }`}
           >
           {viewMode === '3d_orbit' && (
@@ -1606,17 +1651,11 @@ export function App() {
             layers={layers}
             onChangeLayers={setLayers}
             traverseMode={traverseMode}
-            onToggleTraverse={() => {
-              setTraverseMode((prev) => {
-                const next = !prev;
-                if (next) setViewMode('2d_map');
-                return next;
-              });
-            }}
+            onToggleTraverse={handleToggleTraverse}
             splitCompare={splitCompare}
-            onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
+            onToggleSplitCompare={handleToggleSplitCompare}
             crossSectionMode={crossSectionMode}
-            onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
+            onToggleCrossSectionMode={handleToggleCrossSection}
             selectedFeature={selectedFeature}
             onSelectFeature={setSelectedFeature}
             onHoverDetection={setHoveredDetectionId}

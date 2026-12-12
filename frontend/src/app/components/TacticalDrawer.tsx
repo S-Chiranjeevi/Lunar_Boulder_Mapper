@@ -213,7 +213,7 @@ export function TacticalDrawer({
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 min-h-[58dvh] lg:min-h-0 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:left-3 lg:bottom-4 z-30 lg:w-[460px] bg-[#111e35]/96 backdrop-blur-md border border-slate-700/75 rounded-2xl lg:rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 min-h-[58dvh] lg:min-h-0 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:left-3 lg:bottom-4 z-30 lg:w-[500px] bg-[#111e35]/96 backdrop-blur-md border border-slate-700/75 rounded-2xl lg:rounded-xl shadow-2xl flex flex-col overflow-hidden">
       {/* Panel Header */}
       <div className="px-4 py-4 lg:px-3.5 lg:py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#0d1628]/70">
         <div className="flex items-center gap-3.5 lg:gap-2.5 min-w-0">
@@ -241,7 +241,7 @@ export function TacticalDrawer({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav
           aria-label="Workbench navigation"
-          className="shrink-0 border-b border-slate-800/90 bg-[#070b18]/70 lg:flex lg:w-[148px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          className="shrink-0 border-b border-slate-800/90 bg-[#070b18]/70 lg:flex lg:w-[176px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
         >
           <section className="border-b border-slate-800/80 p-2">
             <div className="mb-1.5 hidden px-1 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500 lg:block">
@@ -250,7 +250,7 @@ export function TacticalDrawer({
             <div
               role="group"
               aria-label="Workspace sections"
-              className="grid grid-cols-2 gap-1.5 font-mono text-xs lg:grid-cols-1 lg:gap-1 lg:text-[10px]"
+              className="grid grid-cols-2 gap-1.5 font-mono text-xs lg:grid-cols-1 lg:gap-1.5 lg:text-xs"
             >
               {(
                 [
@@ -265,13 +265,13 @@ export function TacticalDrawer({
                   type="button"
                   aria-pressed={hudTab === tab.id}
                   onClick={() => onChangeHudTab(tab.id)}
-                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer lg:min-h-[54px] lg:flex-col lg:items-start lg:justify-center lg:gap-1.5 ${
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer lg:min-h-[62px] lg:px-3 lg:flex-col lg:items-start lg:justify-center lg:gap-2 ${
                     hudTab === tab.id
                       ? 'border-sky-400/45 bg-sky-500/12 text-sky-200 font-semibold'
                       : 'border-slate-800/80 bg-[#111e35]/60 text-slate-300 hover:border-slate-600 hover:text-white'
                   }`}
                 >
-                  <tab.icon className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
+                  <tab.icon className="h-5 w-5 lg:h-[22px] lg:w-[22px] shrink-0 text-sky-400" aria-hidden="true" />
                   <span>{tab.label}</span>
                 </button>
               ))}
