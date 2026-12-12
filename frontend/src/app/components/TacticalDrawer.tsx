@@ -14,6 +14,7 @@ import {
   Mountain,
   Play,
   RefreshCw,
+  Search,
   Sparkles,
   Upload,
   X,
@@ -57,12 +58,12 @@ interface TacticalDrawerProps {
   onChangeInspectorSubTab: (sub: InspectorSubTab) => void;
   onCollapse: () => void;
   onOpen2DMap: () => void;
-  onOpenOrbit: () => void;
 
   sceneTitle: string;
   sceneProduct: string;
   gsdDisplay: string;
   selectedProfile: ThresholdProfile;
+  onChangeProfile?: (profile: ThresholdProfile) => void;
   images: ImageMetadata[];
   selectedImage: ImageMetadata | null;
   selectedImageId: string | null;
@@ -71,6 +72,8 @@ interface TacticalDrawerProps {
   sampleRegions: Array<{ id: string; name: string; tag: string }>;
   onSelectScene: (id: string) => void;
   onRefreshWorkspace: () => void;
+  onOpenSearch: () => void;
+  onExportGeoJson: () => void;
 
   jobIsRunning: boolean;
   activeJob: JobStatusResponse | null;
@@ -143,11 +146,11 @@ export function TacticalDrawer({
   onChangeInspectorSubTab,
   onCollapse,
   onOpen2DMap,
-  onOpenOrbit,
   sceneTitle,
   sceneProduct,
   gsdDisplay,
   selectedProfile,
+  onChangeProfile,
   images,
   selectedImage,
   selectedImageId,
@@ -156,6 +159,8 @@ export function TacticalDrawer({
   sampleRegions,
   onSelectScene,
   onRefreshWorkspace,
+  onOpenSearch,
+  onExportGeoJson,
   jobIsRunning,
   activeJob,
   scanElapsedSec,
@@ -367,6 +372,16 @@ export function TacticalDrawer({
               {activeRegionDescription}
             </p>
 
+            <button
+              type="button"
+              onClick={onExportGeoJson}
+              disabled={!results && !selectedImage}
+              className="ms-btn-secondary min-h-10 w-full justify-center px-3 py-2 text-[11px] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Download className="h-3.5 w-3.5 text-sky-400" />
+              <span>Export scene results (GeoJSON)</span>
+            </button>
+
             {/* Boulder Size-Frequency Distribution (CSFD) Summary */}
             {results && filteredDetections.length > 0 && (() => {
               const csfd = computeBoulderCsfdStats(filteredDetections, selectedImage);
@@ -551,7 +566,7 @@ export function TacticalDrawer({
             )}
 
             {/* Primary Action Row */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="pt-1">
               {jobIsRunning ? (
                 <div className="flex items-center gap-1.5">
                   <div className="ms-btn-primary text-xs py-2 flex-1 opacity-90 cursor-wait">
@@ -574,46 +589,39 @@ export function TacticalDrawer({
                 <button
                   type="button"
                   onClick={onRunCollectiveScan}
-                  className="ms-btn-primary text-xs py-2"
+                  className="ms-btn-primary w-full text-xs py-2"
                 >
                   <Play className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
                   <span>RUN SCREEN</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onOpen2DMap}
-                className="ms-btn-secondary text-xs py-2 font-mono"
-              >
-                <Layers className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
-                <span>2D ANALYZE</span>
-              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={onOpenOrbit}
-              className="ms-btn-secondary w-full text-xs py-2 font-mono text-slate-300"
-            >
-              <Globe className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
-              <span>RETURN TO LUNAR ORBIT</span>
-            </button>
           </>
         )}
 
         {/* INPUT TAB */}
         {hudTab === 'input' && (
           <div className="flex-1 lg:flex-none flex flex-col justify-between gap-4 lg:gap-2.5">
-            <div className="flex items-center justify-between font-mono text-base lg:text-[10px] text-slate-200 lg:text-slate-400">
+            <div className="flex items-center justify-between gap-2 font-mono text-base lg:text-[10px] text-slate-200 lg:text-slate-400">
               <span className="font-semibold tracking-wide">ORBITER RASTER UPLOAD</span>
-              <button
-                type="button"
-                onClick={onRefreshWorkspace}
-                className="inline-flex items-center gap-2 lg:gap-1 text-base lg:text-[10px] font-semibold lg:font-normal hover:text-white cursor-pointer"
-              >
-                <RefreshCw className="w-5 h-5 lg:w-3 lg:h-3" />
-                <span>SYNC</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenSearch}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700/70 bg-[#0b1322] px-2 text-xs lg:text-[10px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white"
+                >
+                  <Search className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Find</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRefreshWorkspace}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700/70 bg-[#0b1322] px-2 text-xs lg:text-[10px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Sync</span>
+                </button>
+              </div>
             </div>
 
             <input
@@ -805,6 +813,7 @@ export function TacticalDrawer({
             disabled={!results}
             isUpdating={isUpdatingThresholds}
             activeProfile={activeGrid?.threshold_profile ?? selectedProfile}
+            onProfileChange={onChangeProfile}
             currentThresholds={results?.thresholds}
             updateError={thresholdError}
             updateSuccess={thresholdSuccess}

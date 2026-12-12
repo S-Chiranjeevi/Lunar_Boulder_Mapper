@@ -15,6 +15,7 @@ import type {
 
 interface ThresholdControlsPanelProps {
   activeProfile: ThresholdProfile;
+  onProfileChange?: (profile: ThresholdProfile) => void;
   currentThresholds?: ThresholdConfig | null;
   disabled: boolean;
   isUpdating: boolean;
@@ -169,6 +170,7 @@ function findOfflinePreset(query: string): ThresholdRecommendResponse | null {
 
 export function ThresholdControlsPanel({
   activeProfile,
+  onProfileChange,
   currentThresholds,
   disabled,
   isUpdating,
@@ -191,6 +193,11 @@ export function ThresholdControlsPanel({
     (seed as { min_valid_coverage?: number }).min_valid_coverage ?? seed.min_cell_coverage ?? 0.8,
   );
   const [localConf, setLocalConf] = useState<number>(confidenceCutoff);
+
+  function changeProfile(nextProfile: ThresholdProfile) {
+    setProfile(nextProfile);
+    onProfileChange?.(nextProfile);
+  }
 
 const VEHICLE_CACHE_STORAGE_KEY = 'moonsafe_vehicle_threshold_cache_v1';
 
@@ -243,7 +250,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
   function applyRecommendationToSliders(rec: ThresholdRecommendResponse, recalcImmediately = false) {
     const t = rec.recommended_thresholds;
     const nextProfile: ThresholdProfile = 'custom';
-    setProfile(nextProfile);
+    changeProfile(nextProfile);
     setCellSizeM(t.cell_size_m);
     setCautionSizeM(t.caution_boulder_size_m);
     setUnsafeSizeM(t.unsafe_boulder_size_m);
@@ -415,13 +422,40 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
   return (
     <div className="flex flex-col gap-4 lg:gap-3.5 text-sm lg:text-xs">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+      <section className="ms-well flex flex-col gap-2 p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-slate-100">Screening profile</h3>
+            <p className="mt-0.5 text-[10px] text-slate-400">Choose the vehicle thresholds to start from.</p>
+          </div>
+          <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/45 text-amber-300 uppercase">
+            Unvalidated
+          </span>
+        </div>
+        <div role="group" aria-label="Screening profile" className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-[#070d19]/80 p-1">
+          {(['lander', 'rover', 'custom'] as ThresholdProfile[]).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={profile === option}
+              onClick={() => changeProfile(option)}
+              className={`min-h-9 rounded-md border px-2 py-1.5 capitalize transition-colors cursor-pointer ${
+                profile === option
+                  ? 'border-sky-400/45 bg-sky-500/15 text-sky-200 font-semibold'
+                  : 'border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
+              }`}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-xs lg:text-[10.5px] tracking-wider text-sky-300 uppercase">
-          LIVE THRESHOLD SLIDERS
+          RiskGrid thresholds
         </span>
-        <span className="font-mono text-[11px] lg:text-[10px] px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/45 text-amber-300 uppercase">
-          {profile} · UNVALIDATED
-        </span>
+        <span className="font-mono text-[10px] text-slate-400 uppercase">{profile}</span>
       </div>
 
       <div className="ms-well p-4 lg:p-3.5 border-slate-700/70 rounded-xl lg:rounded-lg flex flex-col gap-4">
@@ -441,7 +475,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             value={cautionSizeM}
             onChange={(e) => {
               const next = clampFinite(Number(e.target.value), 0.25, 8.0, 0.5);
-              setProfile('custom');
+              changeProfile('custom');
               setCautionSizeM(next);
               if (unsafeSizeM < next) setUnsafeSizeM(next);
             }}
@@ -465,7 +499,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             value={unsafeSizeM}
             onChange={(e) => {
               const next = clampFinite(Number(e.target.value), Math.max(cautionSizeM, 0.5), 10.0, Math.max(cautionSizeM, 1.0));
-              setProfile('custom');
+              changeProfile('custom');
               setUnsafeSizeM(next);
             }}
             className="ms-slider w-full"
@@ -487,7 +521,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             step={0.5}
             value={maxDensityPer100m2}
             onChange={(e) => {
-              setProfile('custom');
+              changeProfile('custom');
               setMaxDensityPer100m2(clampFinite(Number(e.target.value), 0.5, 15.0, 3.0));
             }}
             className="ms-slider w-full"
