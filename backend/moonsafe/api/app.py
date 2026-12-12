@@ -5,14 +5,16 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from fastapi import FastAPI, File, Form, Header, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
@@ -462,6 +464,101 @@ def create_app(
             "landing_advice_error": job.get("landing_advice_error"),
             "screening_only": True,
         }
+
+    rover_sessions: dict[str, dict[str, Any]] = {}
+    rover_lock = threading.Lock()
+
+    def _get_or_init_rover_session(raw_id: str) -> dict[str, Any]:
+        clean_id = re.sub(r"[^A-Za-z0-9_-]", "", raw_id).upper()[:32] or "MY-ROVER-1"
+        session = rover_sessions.get(clean_id)
+        if session is None:
+            session = {
+                "session_id": clean_id,
+                "desired_command": "standby",
+                "command_seq": 0,
+                "tilt_limit_deg": 30,
+                "pothole_alert_threshold": 62,
+                "depth_sensitivity": 60,
+                "phone_last_seen_epoch": 0.0,
+                "sensors_active": False,
+                "pitch_deg": 0.0,
+                "roll_deg": 0.0,
+                "yaw_deg": 0.0,
+                "total_tilt_deg": 0.0,
+                "pothole_score": 0,
+                "pothole_sector": "NONE",
+                "status": "SAFE",
+                "alert_message": None,
+                "frame_data_url": None,
+                "updated_at_epoch": 0.0,
+            }
+            rover_sessions[clean_id] = session
+        return session
+
+    def _serialize_rover_session(session: Mapping[str, Any]) -> dict[str, Any]:
+        now = time.time()
+        last_seen = float(session.get("phone_last_seen_epoch") or 0.0)
+        return {
+            **session,
+            "phone_online": last_seen > 0.0 and (now - last_seen) < 6.0,
+        }
+
+    @app.get("/api/v1/rover/sessions/{session_id}", include_in_schema=False)
+    @app.get("/api/rover/sessions/{session_id}")
+    def get_rover_session(session_id: str) -> dict[str, Any]:
+        with rover_lock:
+            session = _get_or_init_rover_session(session_id)
+            return _serialize_rover_session(session)
+
+    @app.post("/api/v1/rover/sessions/{session_id}/command", include_in_schema=False)
+    @app.post("/api/rover/sessions/{session_id}/command")
+    def send_rover_command(
+        session_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        cmd = str(payload.get("command") or "standby").lower()
+        if cmd not in {"start", "stop", "standby"}:
+            cmd = "standby"
+        with rover_lock:
+            session = _get_or_init_rover_session(session_id)
+            session["desired_command"] = cmd
+            session["command_seq"] = int(session.get("command_seq", 0)) + 1
+            for key in ("tilt_limit_deg", "pothole_alert_threshold", "depth_sensitivity"):
+                if isinstance(payload.get(key), (int, float)):
+                    session[key] = float(payload[key])
+            return _serialize_rover_session(session)
+
+    @app.post("/api/v1/rover/sessions/{session_id}/telemetry", include_in_schema=False)
+    @app.post("/api/rover/sessions/{session_id}/telemetry")
+    def post_rover_telemetry(
+        session_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        with rover_lock:
+            session = _get_or_init_rover_session(session_id)
+            now = time.time()
+            session["phone_last_seen_epoch"] = now
+            session["updated_at_epoch"] = now
+            if "sensors_active" in payload:
+                session["sensors_active"] = bool(payload["sensors_active"])
+            for num_key in ("pitch_deg", "roll_deg", "yaw_deg", "total_tilt_deg"):
+                if isinstance(payload.get(num_key), (int, float)):
+                    session[num_key] = float(payload[num_key])
+            if isinstance(payload.get("pothole_score"), (int, float)):
+                session["pothole_score"] = int(payload["pothole_score"])
+            if isinstance(payload.get("pothole_sector"), str):
+                session["pothole_sector"] = payload["pothole_sector"][:16]
+            if isinstance(payload.get("status"), str):
+                session["status"] = payload["status"][:16]
+            if payload.get("alert_message") is None or isinstance(payload.get("alert_message"), str):
+                msg = payload.get("alert_message")
+                session["alert_message"] = msg[:300] if isinstance(msg, str) else None
+            frame = payload.get("frame_data_url")
+            if frame is None:
+                pass
+            elif isinstance(frame, str) and frame.startswith("data:image/") and len(frame) < 200_000:
+                session["frame_data_url"] = frame
+            return _serialize_rover_session(session)
 
     return app
 

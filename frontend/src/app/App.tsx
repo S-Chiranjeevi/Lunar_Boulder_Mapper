@@ -188,11 +188,30 @@ function downloadJson(filename: string, payload: unknown) {
 function shouldStartInRoverMode(): boolean {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
-  return params.get('mode') === 'rover' || window.location.hash === '#rover';
+  return (
+    params.get('mode') === 'rover' ||
+    Boolean(params.get('pair')) ||
+    window.location.hash === '#rover'
+  );
+}
+
+function readPairSessionId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('pair');
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent || '';
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return mobileUa || coarse;
 }
 
 function requestGyroFromUserGesture(): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !isMobileBrowser()) return;
   const OrientationCtor = window.DeviceOrientationEvent as unknown as {
     requestPermission?: () => Promise<'granted' | 'denied'>;
   };
@@ -1196,7 +1215,10 @@ export function App() {
                 </div>
               }
             >
-              <RoverMonitorPanel autoStart />
+              <RoverMonitorPanel
+                initialSessionId={readPairSessionId()}
+                forceMobileRole={shouldStartInRoverMode()}
+              />
             </Suspense>
           )}
 
