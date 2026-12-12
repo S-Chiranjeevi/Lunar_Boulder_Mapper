@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
-  Compass,
   Download,
   Globe,
   Map as MapIcon,
@@ -35,6 +34,7 @@ import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/
 import { TelemetrySceneBar } from './components/WorkbenchToolbars';
 import {
   computeDivertCorridors,
+  evaluateAutonomousFailsafe,
   fetchGeminiStatus,
   isNominalTargetUnsafe,
   LeafletMapCanvas,
@@ -45,6 +45,7 @@ import {
   type OrbitalPin,
   type RecommendedLandingZone,
 } from '../features/map';
+import { evaluateLandingFootprint } from '../features/map/missionTools';
 import type {
   DetectionWithGeo,
   FootprintProbe,
@@ -666,9 +667,10 @@ export function App() {
   }, [activeGrid, selectedImage, filteredDetections]);
 
   const divertCorridors = useMemo(() => {
-    if (!nominalUnsafe || !selectedImage || recommendedZones.length === 0) {
+    if ((!nominalUnsafe && !recommendedZones.length) || !selectedImage || recommendedZones.length === 0) {
       return [];
     }
+    if (!nominalUnsafe) return [];
     const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
     const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
     return computeDivertCorridors(
@@ -679,6 +681,82 @@ export function App() {
       affine,
     );
   }, [nominalUnsafe, selectedImage, recommendedZones, activeGrid, filteredDetections]);
+
+  const footprintEvaluation = useMemo(() => {
+    if (!footprintProbe || !selectedImage) return null;
+    return evaluateLandingFootprint(
+      footprintProbe.centerPx,
+      footprintProbe.diameter,
+      footprintProbe.unit,
+      selectedImage,
+      filteredDetections,
+      activeGrid,
+    );
+  }, [footprintProbe, selectedImage, filteredDetections, activeGrid]);
+
+  const shadowObscuredPct = useMemo(() => {
+    if (!layers.showShadowSweep || !selectedImage || filteredDetections.length === 0) return 0;
+    const gsdX =
+      selectedImage.gsd_x_m_per_px && selectedImage.gsd_x_m_per_px > 0
+        ? selectedImage.gsd_x_m_per_px
+        : 0.5;
+    const elevRad = (Math.max(5, Math.min(85, layers.sunElevationDeg)) * Math.PI) / 180;
+    const cotElev = 1 / Math.tan(elevRad);
+    let shadowAreaPx = 0;
+    for (const d of filteredDetections.slice(0, 400)) {
+      const wPx = Math.max(1, Math.abs(d.bbox_px[2] - d.bbox_px[0]));
+      const hPx = Math.max(1, Math.abs(d.bbox_px[3] - d.bbox_px[1]));
+      const heightM =
+        d.estimated_size_m && d.estimated_size_m > 0
+          ? d.estimated_size_m * 0.55
+          : (wPx + hPx) * 0.5 * gsdX * 0.55;
+      const shadowLenPx = (heightM * cotElev) / gsdX;
+      shadowAreaPx += Math.max(wPx, hPx) * shadowLenPx;
+    }
+    const totalPx = Math.max(1, selectedImage.width_px * selectedImage.height_px);
+    return Math.min(100, (shadowAreaPx / totalPx) * 100);
+  }, [layers.showShadowSweep, layers.sunElevationDeg, selectedImage, filteredDetections]);
+
+  const autonomousFailsafe = useMemo(() => {
+    if (!selectedImage) return null;
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return evaluateAutonomousFailsafe({
+      safeTerrainPct,
+      riskGrid: activeGrid,
+      detections: filteredDetections,
+      imageMetadata: selectedImage,
+      canvasFrame,
+      affine,
+      recommendedZones,
+      footprintEvaluation,
+      shadowObscuredPct,
+    });
+  }, [
+    selectedImage,
+    activeGrid,
+    safeTerrainPct,
+    filteredDetections,
+    recommendedZones,
+    footprintEvaluation,
+    shadowObscuredPct,
+  ]);
+
+  const activeDivertCorridors = useMemo(() => {
+    if ((!nominalUnsafe && !autonomousFailsafe?.active) || !selectedImage || recommendedZones.length === 0) {
+      return [];
+    }
+    if (divertCorridors.length > 0) return divertCorridors;
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return computeDivertCorridors(
+      recommendedZones,
+      filteredDetections,
+      selectedImage,
+      canvasFrame,
+      affine,
+    );
+  }, [nominalUnsafe, autonomousFailsafe?.active, divertCorridors, selectedImage, recommendedZones, activeGrid, filteredDetections]);
 
   const handleSetTraverseMode = useCallback((next: boolean) => {
     setTraverseMode(next);
@@ -691,13 +769,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const shouldShowSafe = isLowSafeTerrain || nominalUnsafe;
+    const shouldShowSafe =
+      isLowSafeTerrain || nominalUnsafe || Boolean(autonomousFailsafe?.active);
     setLayers((prev) =>
       prev.showSafeZones === shouldShowSafe
         ? prev
         : { ...prev, showSafeZones: shouldShowSafe },
     );
-  }, [isLowSafeTerrain, nominalUnsafe, activeGrid]);
+  }, [isLowSafeTerrain, nominalUnsafe, autonomousFailsafe?.active, activeGrid]);
+
+  const lastAutoFailsafeSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autonomousFailsafe?.active) {
+      lastAutoFailsafeSigRef.current = null;
+      return;
+    }
+    const sig = `${results?.job_id ?? 'nojob'}:${autonomousFailsafe.triggerSignature}`;
+    if (lastAutoFailsafeSigRef.current === sig) return;
+    lastAutoFailsafeSigRef.current = sig;
+
+    if (autonomousFailsafe.autoSelectedZone) {
+      const zone = autonomousFailsafe.autoSelectedZone;
+      setSelectedLandingZoneId(zone.id);
+      setFocusedLandingZone({ id: zone.id, nonce: Date.now() });
+    }
+    setVerdictDismissed(false);
+    setVerdictNonce((n) => n + 1);
+  }, [autonomousFailsafe, results?.job_id]);
 
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
@@ -1421,10 +1519,15 @@ export function App() {
                 onChangeTraverseMode={handleSetTraverseMode}
                 crossSectionMode={crossSectionMode}
                 onChangeCrossSectionMode={handleSetCrossSectionMode}
-                landingZones={layers.showSafeZones || nominalUnsafe ? recommendedZones : []}
-                divertCorridors={divertCorridors}
+                landingZones={
+                  layers.showSafeZones || nominalUnsafe || Boolean(autonomousFailsafe?.active)
+                    ? recommendedZones
+                    : []
+                }
+                divertCorridors={activeDivertCorridors}
                 selectedLandingZoneId={selectedLandingZoneId}
                 focusedLandingZone={focusedLandingZone}
+                autonomousFailsafe={autonomousFailsafe}
                 onSelect={(f) => {
                   setSelectedFeature(f);
                   if (f) {
@@ -1433,7 +1536,13 @@ export function App() {
                     setInspectorSubTab('boulders');
                   }
                 }}
-                onPlaceProbe={() => {}}
+                onPlaceProbe={(centerPx) =>
+                  setFootprintProbe({
+                    centerPx,
+                    diameter: selectedProfile === 'rover' ? 8 : 25,
+                    unit: 'm',
+                  })
+                }
                 onAddTraverseWaypoint={() => {}}
                 onSelectLandingCandidate={handleSelectCandidate}
                 onSelectLandingZone={(zone) => setSelectedLandingZoneId(zone?.id ?? null)}
@@ -1514,13 +1623,10 @@ export function App() {
             inspectorSubTab={inspectorSubTab}
             onChangeInspectorSubTab={setInspectorSubTab}
             onCollapse={() => setRailVisible(false)}
-            viewMode={viewMode}
-            onSelectViewMode={handleSelectViewMode}
             onOpen2DMap={() => {
               setViewMode('2d_map');
               setFitSignal((n) => n + 1);
             }}
-            onOpenOrbit={() => setViewMode('3d_orbit')}
             sceneTitle={sceneTitle}
             sceneProduct={sceneProduct}
             gsdDisplay={gsdDisplay}
@@ -1533,6 +1639,8 @@ export function App() {
             sampleRegions={ORBITAL_SAMPLE_REGIONS}
             onSelectScene={handleSelectScene}
             onRefreshWorkspace={() => void refreshWorkspace()}
+            onOpenSearch={() => setSearchOpen(true)}
+            onExportGeoJson={handleExportGeoJson}
             jobIsRunning={jobIsRunning}
             activeJob={activeJob}
             scanElapsedSec={scanElapsedSec}
@@ -1549,6 +1657,7 @@ export function App() {
             recommendedZones={recommendedZones}
             selectedLandingZoneId={selectedLandingZoneId}
             onLocateLandingZone={handleLocateLandingZone}
+            autonomousFailsafe={autonomousFailsafe}
             pendingFile={pendingFile}
             pendingManifest={pendingManifest}
             onChangePendingFile={setPendingFile}
@@ -1660,22 +1769,35 @@ export function App() {
             <div className="font-mono text-[11px] opacity-85 truncate">
               {landingVerdict.subtitle}
             </div>
-            {(isLowSafeTerrain || nominalUnsafe) && recommendedZones.length > 0 && (
-              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 space-y-0.5">
-                <div className="truncate">
-                  Nearest Safe Pad: {recommendedZones[0].rank} (
-                  {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
-                  {recommendedZones[0].nearestBoulderM !== null
-                    ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
-                    : 'No Boulders Detected'}
-                  )
-                </div>
-                {divertCorridors[0] && (
+            {(isLowSafeTerrain || nominalUnsafe || autonomousFailsafe?.active) && (
+              <div className="font-mono text-[11px] font-semibold mt-0.5 space-y-0.5">
+                {autonomousFailsafe?.active && (
+                  <div
+                    className={
+                      autonomousFailsafe.severity === 'critical'
+                        ? 'text-[#ff8b86]'
+                        : 'text-amber-300'
+                    }
+                  >
+                    {autonomousFailsafe.throttleAdvisory}
+                  </div>
+                )}
+                {recommendedZones.length > 0 && (
+                  <div className="text-[#10b981] truncate">
+                    Nearest Safe Pad: {recommendedZones[0].rank} (
+                    {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
+                    {recommendedZones[0].nearestBoulderM !== null
+                      ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
+                      : 'No Boulders Detected'}
+                    )
+                  </div>
+                )}
+                {activeDivertCorridors[0] && (
                   <div className="text-[10.5px] text-sky-300 font-medium truncate">
-                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
-                    {divertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
-                    {divertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
-                    {divertCorridors[0].landmarkLock}
+                    Divert: ΔR {activeDivertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
+                    {activeDivertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
+                    {activeDivertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
+                    {activeDivertCorridors[0].landmarkLock}
                   </div>
                 )}
               </div>

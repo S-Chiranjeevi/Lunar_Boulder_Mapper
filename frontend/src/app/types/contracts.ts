@@ -199,6 +199,20 @@ export interface LandingAdvice {
   joint_winner_id: string | null;
   decision_changed_by_gemini: boolean;
   scene_terrain_summary: string;
+  autonomous_action?:
+    | 'NOMINAL'
+    | 'AUTO_DIVERT_AND_THROTTLE_DOWN'
+    | 'AUTO_THROTTLE_DOWN_HOVER_HOLD';
+  engine_throttle_advisory?: string;
+  auto_selected_safe_zone?: {
+    candidate_id: string;
+    center_px: [number, number];
+    center_lunar_m: [number, number] | null;
+    safe_pct?: number | null;
+    joint_score: number;
+    ml_score: number;
+    final_verdict: 'joint_recommended' | 'conditional' | 'unsafe';
+  } | null;
   candidates: LandingCandidate[];
   disclaimer?: string;
 }
