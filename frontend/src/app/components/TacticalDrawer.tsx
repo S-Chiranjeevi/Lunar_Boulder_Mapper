@@ -861,7 +861,13 @@ export function TacticalDrawer({
 
         {activeTab === 'inspector' && (
           <div className="hud-animate-in">
-            <InspectionPanel selected={selectedFeature} onClear={onClearFeature} />
+            <InspectionPanel
+              selected={selectedFeature}
+              onClear={onClearFeature}
+              activeThresholds={thresholds}
+              activeProfile={selectedProfile}
+              imageMetadata={selectedImage}
+            />
           </div>
         )}
       </div>

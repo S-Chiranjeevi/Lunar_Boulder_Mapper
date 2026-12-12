@@ -43,6 +43,7 @@ export function AnalysisMapViewer({
 }: AnalysisMapViewerProps) {
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [selected, setSelected] = useState<SelectedMapFeature>(null);
+  const [traverseMode, setTraverseMode] = useState(false);
   const [overrideGrid, setOverrideGrid] = useState<RiskGrid | null>(null);
   const [isUpdatingThresholds, setIsUpdatingThresholds] = useState(false);
   const [thresholdError, setThresholdError] = useState<string | null>(null);
@@ -147,6 +148,8 @@ export function AnalysisMapViewer({
               onChangeLayers={setLayers}
               selected={selected}
               onSelect={setSelected}
+              traverseMode={traverseMode}
+              onChangeTraverseMode={setTraverseMode}
             />
           ) : (
             <TerrainContext3D
@@ -163,6 +166,8 @@ export function AnalysisMapViewer({
             onChange={setLayers}
             detectionCount={detections.length}
             cellCount={activeGrid?.cells.length ?? 0}
+            traverseActive={traverseMode}
+            onToggleTraverse={() => setTraverseMode((prev) => !prev)}
           />
           <ThresholdControlsPanel
             activeProfile={activeProfile}
@@ -176,6 +181,8 @@ export function AnalysisMapViewer({
             onClear={() => setSelected(null)}
             detections={detections}
             riskGrid={activeGrid}
+            activeProfile={activeProfile}
+            imageMetadata={imageMetadata}
             onSelectFeature={setSelected}
           />
         </div>

@@ -1,4 +1,4 @@
-import { Layers, SlidersHorizontal } from 'lucide-react';
+import { Layers, Route, SlidersHorizontal } from 'lucide-react';
 import type { RiskClass } from '../../app/types/contracts';
 import type { MapLayerState } from './types';
 
@@ -7,6 +7,8 @@ interface LayerControlsProps {
   onChange: (next: MapLayerState) => void;
   detectionCount: number;
   cellCount: number;
+  traverseActive?: boolean;
+  onToggleTraverse?: () => void;
 }
 
 const RISK_CLASS_LABELS: Array<{ key: RiskClass; label: string; dotClass: string }> = [
@@ -21,6 +23,8 @@ export function LayerControls({
   onChange,
   detectionCount,
   cellCount,
+  traverseActive = false,
+  onToggleTraverse,
 }: LayerControlsProps) {
   function toggleRiskClass(cls: RiskClass) {
     onChange({
@@ -138,6 +142,29 @@ export function LayerControls({
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {onToggleTraverse && (
+        <div className="pt-2 border-t border-white/10">
+          <button
+            type="button"
+            onClick={onToggleTraverse}
+            aria-pressed={traverseActive}
+            className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] border text-[11px] font-medium transition cursor-pointer ${
+              traverseActive
+                ? 'bg-[#d83933] border-[#d83933] text-white font-semibold'
+                : 'bg-[#111317] border-white/15 text-slate-200 hover:border-white/35'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Route className="w-3.5 h-3.5" />
+              <span>Traverse Planner</span>
+            </span>
+            <span className="font-mono text-[9px] uppercase tracking-wider opacity-90">
+              {traverseActive ? 'ACTIVE' : 'OFF'}
+            </span>
+          </button>
         </div>
       )}
     </section>

@@ -1,5 +1,13 @@
-import { ArrowUpRight, Crosshair, Info, ShieldAlert, X } from 'lucide-react';
-import type { CoordinateFrame, RiskClass, RiskGrid, ThresholdConfig } from '../../app/types/contracts';
+import { useState } from 'react';
+import { ArrowUpRight, Crosshair, Info, ShieldAlert, Sun, X } from 'lucide-react';
+import type {
+  CoordinateFrame,
+  ImageMetadata,
+  RiskClass,
+  RiskGrid,
+  ThresholdConfig,
+  ThresholdProfile,
+} from '../../app/types/contracts';
 import { getLinkedDetectionsForCell } from './coordinates';
 import type { DetectionWithGeo, RiskCellWithBounds, SelectedMapFeature } from './types';
 
@@ -9,6 +17,8 @@ interface InspectionPanelProps {
   detections?: DetectionWithGeo[];
   riskGrid?: RiskGrid | null;
   activeThresholds?: Partial<ThresholdConfig>;
+  activeProfile?: ThresholdProfile;
+  imageMetadata?: ImageMetadata | null;
   onSelectFeature?: (feature: SelectedMapFeature) => void;
 }
 
@@ -110,8 +120,12 @@ export function InspectionPanel({
   detections = [],
   riskGrid = null,
   activeThresholds,
+  activeProfile,
+  imageMetadata = null,
   onSelectFeature,
 }: InspectionPanelProps) {
+  const [sunElevationDeg, setSunElevationDeg] = useState(15);
+
   if (!selected) {
     return (
       <section className="ms-panel-elevated p-3.5 flex flex-col gap-1.5 text-xs text-slate-400">
@@ -194,7 +208,7 @@ export function InspectionPanel({
           </dd>
 
           <dt className="text-slate-400">3D Height</dt>
-          <dd className="font-mono text-right text-slate-400">Not available (2D only)</dd>
+          <dd className="font-mono text-right text-slate-400">Shadow-estimated below</dd>
 
           <dt className="text-slate-400">Coordinate Frame</dt>
           <dd className="font-mono text-right text-sky-300">
@@ -224,6 +238,90 @@ export function InspectionPanel({
             </>
           )}
         </dl>
+
+        {/* Solar Shadow Height Estimator */}
+        {(() => {
+          const gsdFallback = imageMetadata?.gsd_x_m_per_px ?? 0.5;
+          const bboxExtentPx = Math.max(
+            Math.abs(d.bbox_px[2] - d.bbox_px[0]),
+            Math.abs(d.bbox_px[3] - d.bbox_px[1]),
+          );
+          const shadowLengthM = d.estimated_size_m ?? bboxExtentPx * gsdFallback;
+          const estimatedHeightM =
+            shadowLengthM * Math.tan((sunElevationDeg * Math.PI) / 180);
+          const resolvedProfile: ThresholdProfile =
+            activeProfile ?? riskGrid?.threshold_profile ?? 'lander';
+          const clearanceLimitM = resolvedProfile === 'rover' ? 0.3 : 0.5;
+          const clearanceLabel =
+            resolvedProfile === 'rover' ? 'Pragyan-class Rover' : 'Vikram-class Lander';
+          const isHazard = estimatedHeightM > clearanceLimitM;
+
+          return (
+            <div className="rounded-[6px] bg-[#111317] border border-white/15 p-3 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Sun className="w-3.5 h-3.5 text-[#d83933] shrink-0" />
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-200 truncate">
+                    Solar Shadow Height Estimator
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-[3px] border font-mono text-[10px] font-bold tracking-wider shrink-0 ${
+                    isHazard
+                      ? 'bg-[#d83933]/20 border-[#d83933] text-[#ff938e]'
+                      : 'bg-emerald-950/60 border-emerald-500/60 text-emerald-300'
+                  }`}
+                >
+                  {isHazard ? 'CLEARANCE HAZARD' : 'PASS'}
+                </span>
+              </div>
+
+              <label className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">Sun Elevation Angle</span>
+                  <span className="font-mono text-white font-semibold">
+                    {sunElevationDeg}°
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={45}
+                  step={1}
+                  value={sunElevationDeg}
+                  onChange={(e) => setSunElevationDeg(Number(e.target.value))}
+                  className="w-full accent-[#d83933] cursor-pointer"
+                />
+                <div className="flex justify-between font-mono text-[9px] text-slate-500">
+                  <span>5° (South Pole)</span>
+                  <span>15° default</span>
+                  <span>45°</span>
+                </div>
+              </label>
+
+              <dl className="grid grid-cols-2 gap-y-1 gap-x-2 pt-2 border-t border-white/10 text-[11px]">
+                <dt className="text-slate-400">Shadow Extent</dt>
+                <dd className="font-mono text-right text-slate-200">
+                  {shadowLengthM.toFixed(2)} m
+                </dd>
+
+                <dt className="text-slate-400">Est. Boulder Height</dt>
+                <dd
+                  className={`font-mono text-right font-semibold ${
+                    isHazard ? 'text-[#ff938e]' : 'text-emerald-300'
+                  }`}
+                >
+                  {estimatedHeightM.toFixed(2)} m
+                </dd>
+
+                <dt className="text-slate-400">Clearance Limit</dt>
+                <dd className="font-mono text-right text-slate-200">
+                  {clearanceLimitM.toFixed(2)} m ({clearanceLabel})
+                </dd>
+              </dl>
+            </div>
+          );
+        })()}
 
         {pos.reason_codes && pos.reason_codes.length > 0 && (
           <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-800/80">
