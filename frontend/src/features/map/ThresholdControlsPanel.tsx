@@ -412,22 +412,22 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
   }
 
   return (
-    <div className="flex flex-col gap-4 text-sm">
+    <div className="flex flex-col gap-4 lg:gap-3.5 text-sm lg:text-xs">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-xs tracking-wider text-sky-300 uppercase">
+        <span className="font-mono text-xs lg:text-[10.5px] tracking-wider text-sky-300 uppercase">
           LIVE THRESHOLD SLIDERS
         </span>
-        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/45 text-amber-300 uppercase">
+        <span className="font-mono text-[11px] lg:text-[10px] px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/45 text-amber-300 uppercase">
           {profile} · UNVALIDATED
         </span>
       </div>
 
-      <div className="ms-well p-4 border-slate-700/70 rounded-xl flex flex-col gap-4">
+      <div className="ms-well p-4 lg:p-3.5 border-slate-700/70 rounded-xl lg:rounded-lg flex flex-col gap-4">
         {/* Max Safe Boulder Size */}
         <label className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-100 font-medium">Max Safe Boulder Size</span>
+          <div className="flex items-center justify-between text-sm lg:text-xs">
+            <span className="text-slate-100 lg:text-slate-200 font-medium">Max Safe Boulder Size</span>
             <span className="font-mono font-semibold text-emerald-400 tabular-nums">
               {cautionSizeM.toFixed(2)} m
             </span>
@@ -450,8 +450,8 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
 
         {/* Unsafe Boulder Size */}
         <label className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-100 font-medium">Unsafe Boulder Size</span>
+          <div className="flex items-center justify-between text-sm lg:text-xs">
+            <span className="text-slate-100 lg:text-slate-200 font-medium">Unsafe Boulder Size</span>
             <span className="font-mono font-semibold text-rose-400 tabular-nums">
               {unsafeSizeM.toFixed(2)} m
             </span>
@@ -473,8 +473,8 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
 
         {/* Max Density (per 100 m²) */}
         <label className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-100 font-medium">Max Density (per 100 m²)</span>
+          <div className="flex items-center justify-between text-sm lg:text-xs">
+            <span className="text-slate-100 lg:text-slate-200 font-medium">Max Density (per 100 m²)</span>
             <span className="font-mono font-semibold text-amber-300 tabular-nums">
               {maxDensityPer100m2.toFixed(1)} / 100 m²
             </span>
@@ -495,8 +495,8 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
 
         {/* Confidence Cutoff */}
         <label className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-slate-100 font-medium">Confidence Cutoff</span>
+          <div className="flex items-center justify-between text-sm lg:text-xs">
+            <span className="text-slate-100 lg:text-slate-200 font-medium">Confidence Cutoff</span>
             <span className="font-mono font-semibold text-sky-400 tabular-nums">
               {Math.round(localConf * 100)}%
             </span>
