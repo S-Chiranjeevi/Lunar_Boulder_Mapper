@@ -8,6 +8,8 @@ interface LayerControlsProps {
   detectionCount: number;
   cellCount: number;
   landingCandidateCount?: number;
+  safeZoneCount?: number;
+  autoSafeZonesActive?: boolean;
   classCounts?: Record<RiskClass, number> | null;
   traverseActive?: boolean;
   onToggleTraverse?: () => void;
@@ -26,6 +28,8 @@ export function LayerControls({
   detectionCount,
   cellCount,
   landingCandidateCount = 0,
+  safeZoneCount = 0,
+  autoSafeZonesActive = false,
   classCounts,
   traverseActive = false,
   onToggleTraverse,
@@ -212,6 +216,23 @@ export function LayerControls({
             checked={layers.showLandingZones}
             onChange={(e) => onChange({ ...layers, showLandingZones: e.target.checked })}
             className="accent-[#d83933]"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="inline-flex items-center gap-1.5 text-[#efece3] font-medium tabular-nums">
+            <span className="w-2 h-2 rounded-full bg-[#10b981] shrink-0" />
+            <span>Safe Zones (LZ) ({safeZoneCount})</span>
+            {autoSafeZonesActive && (
+              <span className="px-1 py-0.5 rounded bg-[#10b981]/15 border border-[#10b981]/40 font-mono text-[9px] text-[#10b981]">
+                AUTO
+              </span>
+            )}
+          </span>
+          <input
+            type="checkbox"
+            checked={layers.showSafeZones}
+            onChange={(e) => onChange({ ...layers, showSafeZones: e.target.checked })}
+            className="accent-[#10b981]"
           />
         </label>
       </div>

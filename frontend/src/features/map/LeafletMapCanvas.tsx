@@ -5,6 +5,7 @@ import {
   CircleMarker,
   ImageOverlay,
   MapContainer,
+  Marker,
   Pane,
   Polygon,
   Polyline,
@@ -61,11 +62,13 @@ interface LeafletMapCanvasProps {
   traverseMode?: boolean;
   onChangeTraverseMode?: (active: boolean) => void;
   landingZones?: RecommendedLandingZone[];
+  selectedLandingZoneId?: string | null;
   focusedLandingZone?: { id: string; nonce: number } | null;
   onSelect: (feature: SelectedMapFeature) => void;
   onPlaceProbe: (centerPx: [number, number]) => void;
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
   onSelectLandingCandidate?: (candidate: LandingCandidate) => void;
+  onSelectLandingZone?: (zone: RecommendedLandingZone | null) => void;
 }
 
 const RISK_STYLE: Record<RiskClass, { color: string; fillColor: string }> = {
@@ -195,7 +198,11 @@ function MapViewportController({
     if (!focusedLandingZone) return;
     const zone = landingZones.find((z) => z.id === focusedLandingZone.id);
     if (!zone) return;
-    map.flyToBounds(zone.leafletBounds, { padding: [70, 70], maxZoom: 3, duration: 0.55 });
+    const raf = window.requestAnimationFrame(() => {
+      map.invalidateSize({ animate: false });
+      map.flyToBounds(zone.leafletBounds, { padding: [70, 70], maxZoom: 3, duration: 0.55 });
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [map, focusedLandingZone, landingZones]);
 
   return null;
@@ -338,6 +345,25 @@ function DynamicScaleBar({
   );
 }
 
+function buildLzBadgeIcon(
+  rank: string,
+  safePct: number,
+  selected: boolean,
+): L.DivIcon {
+  const border = selected ? '#ffffff' : '#10b981';
+  const bg = selected ? '#10b981' : '#111317';
+  const text = selected ? '#061510' : '#ffffff';
+  const accent = selected ? '#061510' : '#10b981';
+  const pctLabel = `${Math.round(safePct)}%`;
+
+  return L.divIcon({
+    className: '',
+    iconSize: [78, 22],
+    iconAnchor: [39, 30],
+    html: `<div style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:3px;background:${bg};border:1.5px solid ${border};color:${text};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;letter-spacing:0.06em;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.65);cursor:pointer;"><span style="width:6px;height:6px;border-radius:9999px;background:${accent};display:inline-block;"></span><span>${rank}</span><span style="opacity:0.85;font-weight:600;">${pctLabel}</span></div>`,
+  });
+}
+
 export function LeafletMapCanvas({
   imageMetadata,
   previewUrl,
@@ -358,11 +384,13 @@ export function LeafletMapCanvas({
   traverseMode: controlledTraverseMode,
   onChangeTraverseMode,
   landingZones = [],
+  selectedLandingZoneId,
   focusedLandingZone = null,
   onSelect,
   onPlaceProbe,
   onAddTraverseWaypoint,
   onSelectLandingCandidate,
+  onSelectLandingZone,
 }: LeafletMapCanvasProps) {
   const [cursor, setCursor] = useState<{ lat: number; lng: number } | null>(null);
   const [localFitNonce, setLocalFitNonce] = useState(0);
@@ -371,8 +399,38 @@ export function LeafletMapCanvas({
   const [draggingSplit, setDraggingSplit] = useState(false);
   const [internalTraverseMode, setInternalTraverseMode] = useState(false);
   const [traversePoints, setTraversePoints] = useState<TraverseLatLng[]>([]);
+  const [internalSelectedLzId, setInternalSelectedLzId] = useState<string | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const combinedFitNonce = localFitNonce + fitSignal;
+
+  const activeSelectedLzId =
+    selectedLandingZoneId !== undefined ? selectedLandingZoneId : internalSelectedLzId;
+  const activeLandingZone = useMemo(
+    () => landingZones.find((z) => z.id === activeSelectedLzId) ?? null,
+    [landingZones, activeSelectedLzId],
+  );
+
+  useEffect(() => {
+    if (focusedLandingZone && selectedLandingZoneId === undefined) {
+      setInternalSelectedLzId(focusedLandingZone.id);
+    }
+  }, [focusedLandingZone, selectedLandingZoneId]);
+
+  useEffect(() => {
+    setInternalSelectedLzId(null);
+  }, [imageMetadata.image_id]);
+
+  function handleSelectAndCenterLandingZone(zone: RecommendedLandingZone) {
+    if (selectedLandingZoneId === undefined) {
+      setInternalSelectedLzId(zone.id);
+    }
+    onSelectLandingZone?.(zone);
+    masterMap?.flyToBounds(zone.leafletBounds, {
+      padding: [70, 70],
+      maxZoom: 3,
+      duration: 0.55,
+    });
+  }
 
   const isTraverseActive = controlledTraverseMode ?? internalTraverseMode;
   const setTraverseActive = (next: boolean) => {
@@ -712,6 +770,57 @@ export function LeafletMapCanvas({
           </div>
         )}
 
+        {/* Selected Safe-Landing Zone Telemetry Card */}
+        {activeLandingZone && (
+          <div
+            className={`absolute ${
+              isTraverseActive || traversePoints.length > 0 ? 'top-3 left-3' : 'bottom-3 left-3'
+            } z-[505] max-w-[320px] w-[calc(100%-1.5rem)] sm:w-[295px] pointer-events-auto rounded-[6px] bg-[#111317]/95 backdrop-blur-md border border-[#10b981]/60 px-3 py-2.5 text-[11px] text-slate-100 shadow-2xl`}
+          >
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <span className="px-1.5 py-0.5 rounded-[3px] bg-[#10b981] text-[#051811] font-mono text-[10px] font-bold tracking-wider">
+                  {activeLandingZone.rank}
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-300">
+                  Recommended Divert Pad
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedLandingZoneId === undefined) setInternalSelectedLzId(null);
+                  onSelectLandingZone?.(null);
+                }}
+                aria-label="Close safe pad readout"
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-y-1 gap-x-2 font-mono text-[11px] tabular-nums">
+              <dt className="text-slate-400">Safe Pad</dt>
+              <dd className="text-right font-semibold text-[#10b981]">
+                {activeLandingZone.safePct.toFixed(0)}% Clear ({activeLandingZone.safeCells}/9)
+              </dd>
+              <dt className="text-slate-400">Boulder Clearance</dt>
+              <dd className="text-right font-semibold text-white">
+                {activeLandingZone.nearestBoulderM !== null
+                  ? `${activeLandingZone.nearestBoulderM.toFixed(1)} m`
+                  : 'No boulders'}
+              </dd>
+              <dt className="text-slate-400">Center (px)</dt>
+              <dd className="text-right text-slate-300">
+                {activeLandingZone.centerPx[0].toFixed(0)}, {activeLandingZone.centerPx[1].toFixed(0)}
+              </dd>
+              <dt className="text-slate-400">Lunar (m)</dt>
+              <dd className="text-right text-slate-300">
+                {activeLandingZone.centerLunarM[0].toFixed(1)}, {activeLandingZone.centerLunarM[1].toFixed(1)}
+              </dd>
+            </dl>
+          </div>
+        )}
+
         {/* Bottom-right Legend */}
         <div className="pointer-events-none absolute bottom-3 right-3 z-[450] flex flex-col items-end gap-1.5">
           <div className="flex flex-wrap items-center gap-2.5 px-2.5 py-1 rounded-[4px] bg-[#111317]/95 border border-white/15 text-[11px] font-mono text-[#94a3b8] shadow-lg">
@@ -730,6 +839,11 @@ export function LeafletMapCanvas({
             <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-[#efece3]">
               <span className="w-2.5 h-2.5 border border-[#4cc9f0] bg-[#4cc9f0]/15 inline-block" /> boulder
             </span>
+            {landingZones.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-emerald-300">
+                <span className="w-2.5 h-2.5 border border-dashed border-[#10b981] bg-[#10b981]/20 inline-block" /> LZ pad
+              </span>
+            )}
           </div>
         </div>
 
@@ -1087,54 +1201,109 @@ export function LeafletMapCanvas({
         {/* Autonomous 3x3 Safe-Landing Zone Recommender Markers */}
         <Pane name="landingZonePane" style={{ zIndex: 465 }}>
           {landingZones.map((zone) => {
-            const isFocused = focusedLandingZone?.id === zone.id;
+            const isSelected = activeSelectedLzId === zone.id || focusedLandingZone?.id === zone.id;
+            const [[south, west], [north, east]] = zone.leafletBounds;
+            const [cLat, cLng] = zone.leafletCenter;
+            const halfLat = (north - south) * 0.22;
+            const halfLng = (east - west) * 0.22;
+            const clearanceLabel =
+              zone.nearestBoulderM !== null
+                ? `${zone.nearestBoulderM.toFixed(1)} m clearance`
+                : 'No boulders';
+            const badgeIcon = buildLzBadgeIcon(zone.rank, zone.safePct, isSelected);
+
+            const handleZoneClick = (e: L.LeafletMouseEvent) => {
+              L.DomEvent.stopPropagation(e);
+              if (isTraverseActive) {
+                handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                return;
+              }
+              handleSelectAndCenterLandingZone(zone);
+            };
+
             return (
               <span key={zone.id}>
                 <Rectangle
                   bounds={zone.leafletBounds}
                   pane="landingZonePane"
                   pathOptions={{
-                    color: isFocused ? '#ffffff' : '#10b981',
-                    weight: isFocused ? 2.5 : 1.75,
-                    dashArray: '5 4',
+                    color: isSelected ? '#ffffff' : '#10b981',
+                    weight: isSelected ? 2.75 : 2,
+                    dashArray: isSelected ? undefined : '5 4',
                     fillColor: '#10b981',
-                    fillOpacity: isFocused ? 0.22 : 0.12,
+                    fillOpacity: isSelected ? 0.24 : 0.13,
                   }}
-                />
-                <CircleMarker
-                  center={zone.leafletCenter}
-                  radius={isFocused ? 7 : 5.5}
+                  eventHandlers={{ click: handleZoneClick }}
+                >
+                  {!isTraverseActive && (
+                    <Tooltip sticky>
+                      <span className="font-mono text-[11px]">
+                        {zone.rank} · {zone.safePct.toFixed(0)}% Clear · {clearanceLabel}
+                      </span>
+                    </Tooltip>
+                  )}
+                </Rectangle>
+
+                {/* Crisp emerald/white target-pad crosshair reticle */}
+                <Polyline
+                  positions={[
+                    [cLat, cLng - halfLng],
+                    [cLat, cLng + halfLng],
+                  ]}
                   pane="landingZonePane"
                   pathOptions={{
                     color: '#ffffff',
+                    weight: isSelected ? 1.75 : 1.25,
+                    opacity: 0.9,
+                    interactive: false,
+                  }}
+                />
+                <Polyline
+                  positions={[
+                    [cLat - halfLat, cLng],
+                    [cLat + halfLat, cLng],
+                  ]}
+                  pane="landingZonePane"
+                  pathOptions={{
+                    color: '#ffffff',
+                    weight: isSelected ? 1.75 : 1.25,
+                    opacity: 0.9,
+                    interactive: false,
+                  }}
+                />
+
+                <CircleMarker
+                  center={zone.leafletCenter}
+                  radius={isSelected ? 9.5 : 7.5}
+                  pane="landingZonePane"
+                  pathOptions={{
+                    color: isSelected ? '#ffffff' : '#10b981',
                     weight: 2,
-                    fillColor: zone.id === 'LZ-1' ? '#10b981' : '#d83933',
+                    fillColor: '#10b981',
+                    fillOpacity: isSelected ? 0.35 : 0.2,
+                  }}
+                  eventHandlers={{ click: handleZoneClick }}
+                />
+                <CircleMarker
+                  center={zone.leafletCenter}
+                  radius={isSelected ? 4.5 : 3.5}
+                  pane="landingZonePane"
+                  pathOptions={{
+                    color: '#ffffff',
+                    weight: 1.75,
+                    fillColor: '#10b981',
                     fillOpacity: 1,
                   }}
-                  eventHandlers={{
-                    click: (e) => {
-                      if (isTraverseActive) {
-                        L.DomEvent.stopPropagation(e);
-                        handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
-                        return;
-                      }
-                      masterMap?.flyToBounds(zone.leafletBounds, {
-                        padding: [70, 70],
-                        maxZoom: 3,
-                        duration: 0.55,
-                      });
-                    },
-                  }}
-                >
-                  <Tooltip
-                    permanent
-                    direction="top"
-                    offset={[0, -8]}
-                    className="!bg-[#111317] !text-white !border !border-emerald-400/80 !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
-                  >
-                    {zone.id} · {zone.clearPct.toFixed(0)}%
-                  </Tooltip>
-                </CircleMarker>
+                  eventHandlers={{ click: handleZoneClick }}
+                />
+
+                {/* Clickable LZ-1 / LZ-2 / LZ-3 Callout Badge */}
+                <Marker
+                  position={zone.leafletCenter}
+                  icon={badgeIcon}
+                  pane="landingZonePane"
+                  eventHandlers={{ click: handleZoneClick }}
+                />
               </span>
             );
           })}

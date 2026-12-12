@@ -698,6 +698,59 @@ class MoonSafeAPITests(unittest.TestCase):
             self.assertTrue(body["screening_only"])
             self.assertEqual(body["risk_grid"]["cells"][0]["boulder_count"], 1)
 
+    def test_job_gemini_timeout_completes_fast_with_risk_grid(self) -> None:
+        from moonsafe.api import runner as runner_mod
+
+        class SlowAdvisor:
+            def __init__(self) -> None:
+                self.seen_model: str | None = None
+                self.seen_timeout: float | None = None
+
+            def advise_landing(self, image_path, image_metadata, detections, risk_grid, **kwargs):  # type: ignore[no-untyped-def]
+                self.seen_model = kwargs.get("gemini_model")
+                self.seen_timeout = kwargs.get("timeout_s")
+                time.sleep(0.5)
+                return {"consensus_status": "joint_recommended", "candidates": []}
+
+        advisor = SlowAdvisor()
+        app = create_app(
+            data_dir=self.data_dir / "timeout_test",
+            detector=StubDetector(
+                [
+                    {
+                        "detection_id": "det_t1",
+                        "bbox_px": [10.0, 10.0, 16.0, 16.0],
+                        "confidence": 0.9,
+                        "model_version": "test-stub",
+                    }
+                ]
+            ),
+            risk_calculator=StubRiskGrid(),
+            landing_advisor=advisor,
+        )
+        with unittest.mock.patch.object(runner_mod, "GEMINI_JOB_TIMEOUT_S", 0.1):
+            with TestClient(app) as client:
+                client.post(
+                    "/api/images",
+                    files={"file": ("nac.png", _make_png_bytes(64, 64), "image/png")},
+                    data={"metadata_json": json.dumps({"image_id": "img_timeout"})},
+                )
+                created = client.post(
+                    "/api/jobs",
+                    json={"image_id": "img_timeout", "include_landing_advice": True},
+                )
+                self.assertEqual(created.status_code, 202)
+                job_id = created.json()["job_id"]
+                status = _poll_until_done(client, job_id, timeout_s=2.0)
+                self.assertEqual(status["status"], "completed")
+                self.assertEqual(status["landing_advice_error"]["code"], "gemini_timeout")
+                self.assertEqual(advisor.seen_model, "gemini-2.5-flash-lite")
+                self.assertEqual(advisor.seen_timeout, 0.1)
+
+                results = client.get(f"/api/jobs/{job_id}/results").json()
+                self.assertEqual(len(results["detections"]), 1)
+                self.assertIsNotNone(results["risk_grid"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,13 @@ export { HeroMoonBackdrop } from './HeroMoonBackdrop';
 export { LandingAdvisorPanel } from './LandingAdvisorPanel';
 export { ThresholdControlsPanel } from './ThresholdControlsPanel';
 export { fetchGeminiStatus, requestLandingAdvice, updateJobThresholds } from './api';
-export { recommendLandingZones, type RecommendedLandingZone } from './landingZones';
+export {
+  findSafeLandingZones,
+  recommendLandingZones,
+  type LandingZoneRank,
+  type RecommendedLandingZone,
+  type SafeLandingZone,
+} from './landingZones';
 export {
   computeTraverseHazardProfile,
   TRAVERSE_CORRIDOR_RADIUS_M,

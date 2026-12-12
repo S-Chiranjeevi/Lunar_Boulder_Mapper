@@ -78,6 +78,123 @@ export interface UploadImagePayload {
   gsdYMPerPx?: string;
   coverage?: 'valid' | 'partial' | 'missing' | '';
   overwrite?: boolean;
+  skipDownscale?: boolean;
+}
+
+export interface DownscaledRasterResult {
+  file: File;
+  originalWidth: number;
+  originalHeight: number;
+  resizedWidth: number;
+  resizedHeight: number;
+  scaleX: number;
+  scaleY: number;
+  wasResized: boolean;
+}
+
+async function decodeRasterDimensionsAndDraw(
+  file: File,
+  maxEdge: number,
+  quality: number,
+): Promise<DownscaledRasterResult | null> {
+  if (typeof document === 'undefined') return null;
+
+  let width = 0;
+  let height = 0;
+  let drawSource: CanvasImageSource | null = null;
+  let cleanup: (() => void) | null = null;
+
+  try {
+    if (typeof createImageBitmap === 'function') {
+      const bitmap = await createImageBitmap(file);
+      width = bitmap.width;
+      height = bitmap.height;
+      drawSource = bitmap;
+      cleanup = () => bitmap.close();
+    } else {
+      const objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Image decode failed'));
+        el.src = objectUrl;
+      });
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+      drawSource = img;
+      cleanup = () => URL.revokeObjectURL(objectUrl);
+    }
+
+    if (!drawSource || width <= 0 || height <= 0) {
+      return null;
+    }
+
+    const maxDim = Math.max(width, height);
+    const scale = maxDim > maxEdge ? maxEdge / maxDim : 1;
+    const resizedWidth = Math.max(1, Math.round(width * scale));
+    const resizedHeight = Math.max(1, Math.round(height * scale));
+    const wasResized = resizedWidth !== width || resizedHeight !== height;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = resizedWidth;
+    canvas.height = resizedHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(drawSource, 0, 0, resizedWidth, resizedHeight);
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((out) => resolve(out), 'image/jpeg', quality);
+    });
+    if (!blob) return null;
+
+    const stem = file.name.replace(/\.[^.]+$/, '') || 'nac_scene';
+    const resizedFile = new File([blob], `${stem}.jpg`, {
+      type: 'image/jpeg',
+      lastModified: file.lastModified,
+    });
+
+    return {
+      file: resizedFile,
+      originalWidth: width,
+      originalHeight: height,
+      resizedWidth,
+      resizedHeight,
+      scaleX: width / resizedWidth,
+      scaleY: height / resizedHeight,
+      wasResized,
+    };
+  } catch {
+    return null;
+  } finally {
+    cleanup?.();
+  }
+}
+
+/**
+ * Downscale a raster client-side via an offscreen HTML5 <canvas> so its longest edge
+ * is capped at `maxEdge` (default 1024px) as JPEG (default 0.88 quality), returning
+ * proportional GSD scale factors so meter measurements remain accurate.
+ * Gracefully returns the original file for formats browsers cannot decode (e.g. 16-bit TIFF).
+ */
+export async function downscaleRasterFile(
+  file: File,
+  maxEdge = 1024,
+  quality = 0.88,
+): Promise<DownscaledRasterResult> {
+  const decoded = await decodeRasterDimensionsAndDraw(file, maxEdge, quality);
+  if (decoded) {
+    return decoded;
+  }
+  return {
+    file,
+    originalWidth: 0,
+    originalHeight: 0,
+    resizedWidth: 0,
+    resizedHeight: 0,
+    scaleX: 1,
+    scaleY: 1,
+    wasResized: false,
+  };
 }
 
 export interface ApiHealthStatus {
@@ -277,10 +394,33 @@ export async function uploadImage(
   payload: UploadImagePayload,
   signal?: AbortSignal,
 ): Promise<ImageUploadResponse> {
+  let uploadFileObj = payload.file;
+  let effectiveGsdX = payload.gsdXMPerPx?.trim() ?? '';
+  let effectiveGsdY = payload.gsdYMPerPx?.trim() ?? '';
+
+  if (!payload.skipDownscale) {
+    const downscaled = await downscaleRasterFile(payload.file, 1024, 0.88);
+    uploadFileObj = downscaled.file;
+    if (downscaled.wasResized) {
+      if (effectiveGsdX && Number.isFinite(Number(effectiveGsdX))) {
+        effectiveGsdX = String(Number(effectiveGsdX) * downscaled.scaleX);
+      }
+      if (effectiveGsdY && Number.isFinite(Number(effectiveGsdY))) {
+        effectiveGsdY = String(Number(effectiveGsdY) * downscaled.scaleY);
+      }
+    }
+  }
+
   const form = new FormData();
-  form.append('file', payload.file, payload.file.name);
+  const safeFileBlob = new Blob([await uploadFileObj.arrayBuffer()], {
+    type: uploadFileObj.type || 'application/octet-stream',
+  });
+  form.append('file', safeFileBlob, uploadFileObj.name);
   if (payload.manifest) {
-    form.append('manifest', payload.manifest, payload.manifest.name);
+    const safeManifestBlob = new Blob([await payload.manifest.arrayBuffer()], {
+      type: payload.manifest.type || 'application/json',
+    });
+    form.append('manifest', safeManifestBlob, payload.manifest.name);
   }
   form.append('overwrite', String(payload.overwrite ?? true));
 
@@ -289,13 +429,13 @@ export async function uploadImage(
     form.append('source_image_id', payload.sourceImageId.trim());
     inlineMeta.source_image_id = payload.sourceImageId.trim();
   }
-  if (payload.gsdXMPerPx?.trim()) {
-    form.append('gsd_x_m_per_px', payload.gsdXMPerPx.trim());
-    inlineMeta.gsd_x_m_per_px = Number(payload.gsdXMPerPx.trim());
+  if (effectiveGsdX) {
+    form.append('gsd_x_m_per_px', effectiveGsdX);
+    inlineMeta.gsd_x_m_per_px = Number(effectiveGsdX);
   }
-  if (payload.gsdYMPerPx?.trim()) {
-    form.append('gsd_y_m_per_px', payload.gsdYMPerPx.trim());
-    inlineMeta.gsd_y_m_per_px = Number(payload.gsdYMPerPx.trim());
+  if (effectiveGsdY) {
+    form.append('gsd_y_m_per_px', effectiveGsdY);
+    inlineMeta.gsd_y_m_per_px = Number(effectiveGsdY);
   }
   if (payload.coverage) {
     form.append('coverage', payload.coverage);

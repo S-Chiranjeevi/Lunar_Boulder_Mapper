@@ -725,16 +725,28 @@ class GeminiLandingClient:
         models_to_try = [self._model] + [
             m for m in _FALLBACK_GEMINI_MODELS if m != self._model
         ]
+        deadline = time.monotonic() + self._timeout_s
         last_exc: GeminiAdvisorError | None = None
         for model_idx, candidate_model in enumerate(models_to_try):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.1:
+                break
             url = f"{_GEMINI_API_BASE}/{candidate_model}:generateContent"
             for key_idx, api_key in enumerate(ordered_keys):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.1:
+                    break
                 headers = {
                     "Content-Type": "application/json",
                     "x-goog-api-key": api_key,
                 }
                 try:
-                    raw_response = self._transport(url, payload, headers, self._timeout_s)
+                    raw_response = self._transport(
+                        url,
+                        payload,
+                        headers,
+                        min(self._timeout_s, remaining),
+                    )
                     self._last_used_model = candidate_model
                     return _parse_gemini_structured_response(
                         raw_response,
@@ -744,12 +756,22 @@ class GeminiLandingClient:
                     last_exc = exc
                     if exc.upstream_status == 429:
                         _mark_key_exhausted(api_key, use_cooldown=use_cooldown)
+                    if exc.upstream_status == 504 and self._timeout_s <= 5.0:
+                        raise
                     has_more_keys = key_idx < len(ordered_keys) - 1
-                    if exc.upstream_status in {401, 403, 429, 500, 503, 504} and has_more_keys:
+                    if (
+                        exc.upstream_status in {401, 403, 429, 500, 503, 504}
+                        and has_more_keys
+                        and (deadline - time.monotonic()) > 0.2
+                    ):
                         # Instantly fail over to the next configured API key on quota/auth/transient errors.
                         continue
                     has_more_models = model_idx < len(models_to_try) - 1
-                    if exc.upstream_status == 404 and has_more_models:
+                    if (
+                        exc.upstream_status == 404
+                        and has_more_models
+                        and (deadline - time.monotonic()) > 0.3
+                    ):
                         time.sleep(0.15)
                         break
                     raise
@@ -991,6 +1013,7 @@ def analyze_joint_landing_zones(
     gemini_client: GeminiLandingClient | None = None,
     gemini_api_key: str | None = None,
     gemini_model: str | None = None,
+    timeout_s: float = 15.0,
 ) -> dict[str, Any]:
     """Run two-stage ML spatial candidate screening + Gemini visual inspection + consensus."""
     ml_analysis = extract_ml_landing_candidates(
@@ -1028,7 +1051,11 @@ def analyze_joint_landing_zones(
                 model_used=cached_model,
             )
 
-    client = gemini_client or GeminiLandingClient(api_key=gemini_api_key, model=gemini_model)
+    client = gemini_client or GeminiLandingClient(
+        api_key=gemini_api_key,
+        model=gemini_model,
+        timeout_s=timeout_s,
+    )
 
     briefing_img = render_landing_briefing_png(
         image_path,

@@ -37,6 +37,8 @@ import { InspectionPanel } from './InspectionPanel';
 import { LandingAdvisorPanel } from './LandingAdvisorPanel';
 import { LayerControls } from './LayerControls';
 import { LeafletMapCanvas } from './LeafletMapCanvas';
+import { resolveViewerFrame } from './coordinates';
+import { recommendLandingZones } from './landingZones';
 import {
   evaluateLandingFootprint,
   evaluateTraversePath,
@@ -135,6 +137,7 @@ export function AnalysisMapViewer({
     riskOpacity: 0.4,
     showGraticule: false,
     showLandingZones: true,
+    showSafeZones: false,
     visibleRiskClasses: {
       safe: true,
       caution: true,
@@ -243,6 +246,25 @@ export function AnalysisMapViewer({
   const activeProfile: ThresholdProfile =
     activeGrid?.threshold_profile ?? job?.threshold_profile ?? 'lander';
   const resolvedPreviewUrl = previewUrl ?? getImagePreviewUrl(imageMetadata.image_id);
+
+  const safeTerrainPct = useMemo(() => {
+    if (!activeGrid || activeGrid.cells.length === 0) return null;
+    const safe = activeGrid.cells.filter((c) => c.class === 'safe').length;
+    return (safe / activeGrid.cells.length) * 100;
+  }, [activeGrid]);
+
+  const recommendedZones = useMemo(() => {
+    if (!activeGrid) return [];
+    const resultFrame = activeGrid.coordinate_frame ?? imageMetadata.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(imageMetadata, resultFrame);
+    return recommendLandingZones(activeGrid, imageMetadata, canvasFrame, affine, detections);
+  }, [activeGrid, imageMetadata, detections]);
+
+  const autoSafeZonesActive = safeTerrainPct !== null && safeTerrainPct < 50;
+
+  useEffect(() => {
+    setLayers((prev) => ({ ...prev, showSafeZones: autoSafeZonesActive }));
+  }, [autoSafeZonesActive, activeGrid]);
 
   const classCounts = useMemo(() => {
     if (!activeGrid) return null;
@@ -749,6 +771,7 @@ export function AnalysisMapViewer({
             traverseCorridorHalfWidthPx={corridorHalfWidthPx}
             landingCandidates={activeLandingAdvice?.candidates ?? []}
             selectedCandidateId={selectedCandidateId}
+            landingZones={layers.showSafeZones ? recommendedZones : []}
             imageAdjustments={imageAdjustments}
             fitSignal={fitSignal}
             onSelect={handleSelectFeature}
@@ -1045,6 +1068,8 @@ export function AnalysisMapViewer({
               detectionCount={detections.length}
               cellCount={activeGrid?.cells.length ?? 0}
               landingCandidateCount={activeLandingAdvice?.candidates.length ?? 0}
+              safeZoneCount={recommendedZones.length}
+              autoSafeZonesActive={autoSafeZonesActive}
               classCounts={classCounts}
             />
           )}
