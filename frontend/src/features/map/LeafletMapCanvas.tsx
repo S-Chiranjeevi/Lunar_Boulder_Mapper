@@ -264,12 +264,12 @@ function MapInteractionHandler({
       } else if (traverseMode) {
         onPlaceTraversePoint(clickLatLng);
       } else if (toolMode === 'probe') {
-        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) return;
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) { notifyOutOfBounds('Map'); return; }
         onPlaceProbe(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
       } else if (toolMode === 'traverse') {
-        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) return;
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) { notifyOutOfBounds('Map'); return; }
         onAddTraverseWaypoint(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
@@ -484,6 +484,7 @@ export function LeafletMapCanvas({
   const [traversePoints, setTraversePoints] = useState<TraverseLatLng[]>([]);
   const [internalCrossSectionMode, setInternalCrossSectionMode] = useState(false);
   const [crossSectionPoints, setCrossSectionPoints] = useState<MapLatLng[]>([]);
+  const [outOfBoundsWarning, setOutOfBoundsWarning] = useState<string | null>(null);
   const [luminanceGrid, setLuminanceGrid] = useState<LuminanceGrid | null>(null);
   const [internalSelectedLzId, setInternalSelectedLzId] = useState<string | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
