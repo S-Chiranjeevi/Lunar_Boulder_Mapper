@@ -233,23 +233,13 @@ def main() -> None:
         raise SystemExit("ADAPTION_API_KEY is required")
 
     client = Adaption(api_key=api_key)
-    uploaded = client.datasets.upload_file(str(DATASET_OUT))
-    print("Uploaded dataset:", uploaded.dataset_id)
-
-    client.datasets.run(
-        uploaded.dataset_id,
+    uploaded = client.datasets.upload_file(
+        str(DATASET_OUT),
+        name="MoonSafe Lunar Landing & Threshold Advisor",
+        processing_mode="raw",
         column_mapping={"prompt": "prompt", "completion": "completion"},
     )
-    print("Waiting for adaptive data processing...")
-    client.datasets.wait_for_completion(uploaded.dataset_id)
-
-    print("Augmenting dataset with Adaption (domain_rows=400, general_rows=100)...")
-    aug = client.datasets.augment(
-        uploaded.dataset_id,
-        domain_rows=400,
-        general_rows=100,
-    )
-    print("Augment response:", aug)
+    print("Uploaded raw dataset:", uploaded.dataset_id)
     client.datasets.wait_for_completion(uploaded.dataset_id)
 
     print("Launching AutoScientist training on google/gemma-4-31B-it...")
@@ -258,8 +248,9 @@ def main() -> None:
         model="google/gemma-4-31B-it",
         training_method="instruction",
         data_format="instruction",
-        column_mapping={"prompt": "prompt", "completion": "completion"},
-        max_iterations=3,
+        augmentation_domain_rows=400,
+        augmentation_general_rows=100,
+        max_iterations=4,
     )
     print("AutoScientist run created:", run)
 
