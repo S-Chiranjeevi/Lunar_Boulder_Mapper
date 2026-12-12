@@ -240,6 +240,7 @@ function MapInteractionHandler({
   onAddTraverseWaypoint,
   onPlaceTraversePoint,
   onPlaceCrossSectionPoint,
+  onOutOfBounds,
 }: {
   toolMode: MapToolMode;
   traverseMode: boolean;
@@ -252,6 +253,7 @@ function MapInteractionHandler({
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
   onPlaceTraversePoint: (pt: TraverseLatLng) => void;
   onPlaceCrossSectionPoint: (pt: MapLatLng) => void;
+  onOutOfBounds: (toolLabel: string) => void;
 }) {
   useMapEvents({
     mousemove(e) {
@@ -264,12 +266,18 @@ function MapInteractionHandler({
       } else if (traverseMode) {
         onPlaceTraversePoint(clickLatLng);
       } else if (toolMode === 'probe') {
-        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) { notifyOutOfBounds('Map'); return; }
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) {
+          onOutOfBounds('Map');
+          return;
+        }
         onPlaceProbe(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
       } else if (toolMode === 'traverse') {
-        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) { notifyOutOfBounds('Map'); return; }
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) {
+          onOutOfBounds('Map');
+          return;
+        }
         onAddTraverseWaypoint(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
@@ -488,7 +496,16 @@ export function LeafletMapCanvas({
   const [luminanceGrid, setLuminanceGrid] = useState<LuminanceGrid | null>(null);
   const [internalSelectedLzId, setInternalSelectedLzId] = useState<string | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
+  const outOfBoundsTimerRef = useRef<number | null>(null);
   const combinedFitNonce = localFitNonce + fitSignal;
+
+  useEffect(() => {
+    return () => {
+      if (outOfBoundsTimerRef.current !== null) {
+        window.clearTimeout(outOfBoundsTimerRef.current);
+      }
+    };
+  }, []);
 
   const activeSelectedLzId =
     selectedLandingZoneId !== undefined ? selectedLandingZoneId : internalSelectedLzId;
@@ -559,6 +576,7 @@ export function LeafletMapCanvas({
   useEffect(() => {
     setTraversePoints([]);
     setCrossSectionPoints([]);
+    setOutOfBoundsWarning(null);
   }, [imageMetadata.image_id]);
 
   const resultFrame = riskGrid?.coordinate_frame ?? imageMetadata.coordinate_frame;
@@ -566,6 +584,29 @@ export function LeafletMapCanvas({
     () => resolveViewerFrame(imageMetadata, resultFrame),
     [imageMetadata, resultFrame],
   );
+
+  function notifyOutOfBounds(toolLabel: string) {
+    const resolvedLabel =
+      toolLabel === 'Map'
+        ? isCrossSectionActive
+          ? 'Cross-Section Profiler'
+          : isTraverseActive
+            ? 'Traverse Planner'
+            : toolMode === 'probe'
+              ? 'Footprint Probe'
+              : 'Map'
+        : toolLabel;
+    setOutOfBoundsWarning(
+      `INVALID · ${resolvedLabel} point must be placed inside the lunar image boundary`,
+    );
+    if (outOfBoundsTimerRef.current !== null) {
+      window.clearTimeout(outOfBoundsTimerRef.current);
+    }
+    outOfBoundsTimerRef.current = window.setTimeout(() => {
+      setOutOfBoundsWarning(null);
+      outOfBoundsTimerRef.current = null;
+    }, 3200);
+  }
 
   function clampInteractivePoint(pt: [number, number]): [number, number] | null {
     if (!isLatLngInsideImageBounds(pt, imageMetadata, canvasFrame, affine)) {
@@ -577,13 +618,21 @@ export function LeafletMapCanvas({
 
   function handlePlaceTraversePoint(pt: TraverseLatLng) {
     const clamped = clampInteractivePoint(pt);
-    if (!clamped) return;
+    if (!clamped) {
+      notifyOutOfBounds('Traverse Planner');
+      return;
+    }
+    setOutOfBoundsWarning(null);
     setTraversePoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
   }
 
   function handlePlaceCrossSectionPoint(pt: MapLatLng) {
     const clamped = clampInteractivePoint(pt);
-    if (!clamped) return;
+    if (!clamped) {
+      notifyOutOfBounds('Cross-Section Profiler');
+      return;
+    }
+    setOutOfBoundsWarning(null);
     setCrossSectionPoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
   }
 
@@ -883,6 +932,16 @@ export function LeafletMapCanvas({
           </button>
         </div>
 
+        {/* Out-of-Bounds Click Alert Banner */}
+        {outOfBoundsWarning && (
+          <div
+            role="alert"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-[510] max-w-[calc(100%-6rem)] px-3.5 py-1.5 rounded-[5px] bg-rose-950/95 border border-[#d83933] text-rose-100 font-mono text-[11px] font-semibold tracking-wide shadow-2xl"
+          >
+            {outOfBoundsWarning}
+          </div>
+        )}
+
         {/* Active Mode Indicator */}
         {(toolMode !== 'select' || isTraverseActive || isCrossSectionActive) && (
           <div
@@ -1174,10 +1233,17 @@ export function LeafletMapCanvas({
           canvasFrame={canvasFrame}
           affine={affine}
           onCursorMove={(lat, lng) => setCursor({ lat, lng })}
-          onPlaceProbe={onPlaceProbe}
-          onAddTraverseWaypoint={onAddTraverseWaypoint}
+          onPlaceProbe={(pt) => {
+            setOutOfBoundsWarning(null);
+            onPlaceProbe(pt);
+          }}
+          onAddTraverseWaypoint={(pt) => {
+            setOutOfBoundsWarning(null);
+            onAddTraverseWaypoint(pt);
+          }}
           onPlaceTraversePoint={handlePlaceTraversePoint}
           onPlaceCrossSectionPoint={handlePlaceCrossSectionPoint}
+          onOutOfBounds={notifyOutOfBounds}
         />
         <div className="pointer-events-none absolute bottom-12 right-3 z-[450]">
           <DynamicScaleBar imageMetadata={imageMetadata} canvasFrame={canvasFrame} />
