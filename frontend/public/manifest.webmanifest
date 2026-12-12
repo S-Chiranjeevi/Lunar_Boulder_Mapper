@@ -1,0 +1,19 @@
+{
+  "name": "MoonSafe — Lunar Boulder Mapper",
+  "short_name": "MoonSafe",
+  "description": "LRO NAC lunar boulder detection, hazard risk grid, and 3D terrain screening.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050b16",
+  "theme_color": "#050b16",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

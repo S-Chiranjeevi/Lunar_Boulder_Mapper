@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Camera,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -35,6 +36,7 @@ import {
   uploadImage,
 } from './api/client';
 import { ApiConfigModal } from './components/ApiConfigModal';
+import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { CoverHeroPage } from './components/CoverHeroPage';
 import {
   fetchGeminiStatus,
@@ -203,6 +205,7 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [geminiStatus, setGeminiStatus] = useState<GeminiStatus | null>(null);
@@ -1533,6 +1536,15 @@ export function App() {
                     </span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => setCameraOpen(true)}
+                    className="w-full ms-btn-secondary text-xs py-2 justify-center"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Capture from Camera</span>
+                  </button>
+
                   <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
                     <button
                       type="button"
@@ -1859,6 +1871,15 @@ export function App() {
         isOpen={apiModalOpen}
         onClose={() => setApiModalOpen(false)}
         onConnected={() => void refreshWorkspace()}
+      />
+
+      <CameraCaptureModal
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => {
+          setPendingFile(file);
+          setUploadError(null);
+        }}
       />
     </div>
   );
