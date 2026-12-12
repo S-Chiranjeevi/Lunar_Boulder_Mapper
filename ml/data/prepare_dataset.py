@@ -4,15 +4,111 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
 import shutil
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from .bickel_policy import ExcludedTile, filter_curated_records
 from .bouldering import BOULDERING_LICENSE, load_bouldering_lunar_tiles
 from .label_studio import load_label_studio_export
-from .schema import TileRecord
+from .schema import CuratedBox, TileRecord
 from .split import SplitName, assign_group_splits, verify_no_group_leakage
+
+
+def rotate_box_px(
+    box: CuratedBox,
+    width_px: int,
+    height_px: int,
+    angle_ccw: int,
+) -> tuple[CuratedBox, int, int]:
+    """Rotate a tight pixel bounding box by exact 90 or 270 degrees CCW."""
+    if angle_ccw == 90:
+        nx0 = box.y_min_px
+        nx1 = box.y_max_px
+        ny0 = float(width_px) - box.x_max_px
+        ny1 = float(width_px) - box.x_min_px
+        new_w, new_h = height_px, width_px
+    elif angle_ccw == 270:
+        nx0 = float(height_px) - box.y_max_px
+        nx1 = float(height_px) - box.y_min_px
+        ny0 = box.x_min_px
+        ny1 = box.x_max_px
+        new_w, new_h = height_px, width_px
+    else:
+        raise ValueError(f"Unsupported exact rotation angle: {angle_ccw}; expected 90 or 270")
+
+    nx0_c = max(0.0, min(float(new_w), nx0))
+    ny0_c = max(0.0, min(float(new_h), ny0))
+    nx1_c = max(0.0, min(float(new_w), nx1))
+    ny1_c = max(0.0, min(float(new_h), ny1))
+    rotated = CuratedBox(
+        x_min_px=nx0_c,
+        y_min_px=ny0_c,
+        x_max_px=nx1_c,
+        y_max_px=ny1_c,
+        class_id=box.class_id,
+        class_name=box.class_name,
+        source_format=box.source_format,
+        reviewed_for_standalone_boulder=box.reviewed_for_standalone_boulder,
+    )
+    return rotated, new_w, new_h
+
+
+def _save_rotated_image(src_path: Path, dst_path: Path, angle_ccw: int) -> None:
+    transpose_op = (
+        Image.Transpose.ROTATE_90 if angle_ccw == 90 else Image.Transpose.ROTATE_270
+    )
+    with Image.open(src_path) as img:
+        rotated = img.transpose(transpose_op)
+        rotated.save(dst_path)
+
+
+def _rebalance_hard_negatives(
+    split_tiles: list[TileRecord],
+    *,
+    target_negative_ratio: float | None,
+    seed: int,
+) -> tuple[list[TileRecord], list[ExcludedTile]]:
+    """Retain empty hard-negative tiles up to a balanced fraction (~12%) of training tiles."""
+    if target_negative_ratio is None or not (0.0 < target_negative_ratio < 1.0):
+        return list(split_tiles), []
+
+    pos_tiles = [rec for rec in split_tiles if rec.boxes]
+    neg_tiles = [rec for rec in split_tiles if not rec.boxes]
+    if not pos_tiles or not neg_tiles:
+        return list(split_tiles), []
+
+    max_negatives = max(
+        1,
+        int(math.ceil(len(pos_tiles) * target_negative_ratio / (1.0 - target_negative_ratio))),
+    )
+    if len(neg_tiles) <= max_negatives:
+        return list(split_tiles), []
+
+    rng = random.Random(seed)
+    ordered_negs = sorted(neg_tiles, key=lambda rec: rec.image_id)
+    kept_ids = {rec.image_id for rec in rng.sample(ordered_negs, max_negatives)}
+
+    kept: list[TileRecord] = []
+    dropped: list[ExcludedTile] = []
+    for rec in split_tiles:
+        if rec.boxes or rec.image_id in kept_ids:
+            kept.append(rec)
+        else:
+            dropped.append(
+                ExcludedTile(
+                    image_id=rec.image_id,
+                    source_observation_id=rec.source_observation_id,
+                    label_source=rec.label_source,
+                    reason_code="HARD_NEGATIVE_BALANCE_CAP",
+                    detail=f"Downsampled surplus empty hard-negative tile to maintain ~{target_negative_ratio:.0%} target.",
+                )
+            )
+    return kept, dropped
 
 
 def _format_yolo_yaml(output_dir: Path) -> str:
@@ -47,6 +143,8 @@ def prepare_yolo_dataset(
     copy_images: bool = False,
     include_reviewed_bickel: bool = False,
     extra_records: list[TileRecord] | None = None,
+    target_negative_ratio: float | None = 0.12,
+    rotation_angles: tuple[int, ...] = (90, 270),
 ) -> dict[str, Any]:
     """Assemble curated lunar tiles, enforce Bickel policy, group-split, and write YOLO labels."""
     out_root = Path(output_dir)
@@ -104,72 +202,150 @@ def prepare_yolo_dataset(
     seen_image_ids: set[str] = set()
 
     for split_name in ("train", "val", "test"):
-        split_tiles = splits[split_name]  # type: ignore[index]
-        tile_boxes_total = 0
+        split_tiles = list(splits[split_name])  # type: ignore[index]
+        if split_name == "train":
+            split_tiles, dropped_negatives = _rebalance_hard_negatives(
+                split_tiles,
+                target_negative_ratio=target_negative_ratio,
+                seed=seed,
+            )
+            excluded_records.extend(dropped_negatives)
 
-        for record in split_tiles:
-            if record.image_id in seen_image_ids:
+        tile_boxes_total = 0
+        positive_tiles = 0
+        negative_tiles = 0
+        augmented_rotations = 0
+        split_groups = {tile.split_group_key for tile in split_tiles}
+        split_observations = {tile.source_observation_id for tile in split_tiles}
+
+        def _write_record_outputs(
+            rec: TileRecord,
+            out_image_id: str,
+            *,
+            rotation_deg: int = 0,
+        ) -> None:
+            nonlocal tile_boxes_total, positive_tiles, negative_tiles
+            if out_image_id in seen_image_ids:
                 raise ValueError(
-                    f"Duplicate image_id '{record.image_id}' encountered across curated sources"
+                    f"Duplicate image_id '{out_image_id}' encountered across curated sources"
                 )
-            seen_image_ids.add(record.image_id)
+            seen_image_ids.add(out_image_id)
 
             yolo_lines: list[str] = []
             source_formats: set[str] = set()
-            for box in record.boxes:
-                cls_id, xc, yc, bw, bh = box.to_yolo_normalized(record.width_px, record.height_px)
+            for box in rec.boxes:
+                cls_id, xc, yc, bw, bh = box.to_yolo_normalized(rec.width_px, rec.height_px)
                 yolo_lines.append(f"{cls_id} {xc:.6f} {yc:.6f} {bw:.6f} {bh:.6f}")
                 source_formats.add(box.source_format)
 
-            label_file = out_root / "labels" / split_name / f"{record.image_id}.txt"
+            label_file = out_root / "labels" / split_name / f"{out_image_id}.txt"
             label_file.write_text(
                 ("\n".join(yolo_lines) + "\n") if yolo_lines else "",
                 encoding="utf-8",
             )
 
             copied_image_rel: str | None = None
-            if copy_images and record.image_path is not None and record.image_path.is_file():
+            if copy_images and rec.image_path is not None and rec.image_path.is_file():
                 target_image = (
-                    out_root / "images" / split_name / f"{record.image_id}{record.image_path.suffix.lower()}"
+                    out_root / "images" / split_name / f"{out_image_id}{rec.image_path.suffix.lower()}"
                 )
-                shutil.copy2(record.image_path, target_image)
+                if rotation_deg in (90, 270):
+                    _save_rotated_image(rec.image_path, target_image, rotation_deg)
+                else:
+                    shutil.copy2(rec.image_path, target_image)
                 copied_image_rel = target_image.relative_to(out_root).as_posix()
 
             tile_boxes_total += len(yolo_lines)
-            licenses_seen.add(record.license)
-            sources_seen.add(record.label_source)
+            if yolo_lines:
+                positive_tiles += 1
+            else:
+                negative_tiles += 1
+            licenses_seen.add(rec.license)
+            sources_seen.add(rec.label_source)
 
             provenance_rows.append(
                 {
-                    "image_id": record.image_id,
-                    "source_observation_id": record.source_observation_id,
-                    "site_id": record.site_id,
+                    "image_id": out_image_id,
+                    "source_observation_id": rec.source_observation_id,
+                    "site_id": rec.site_id,
                     "split": split_name,
-                    "split_group_key": record.split_group_key,
-                    "width_px": record.width_px,
-                    "height_px": record.height_px,
-                    "gsd_x_m_per_px": record.gsd_x_m_per_px,
-                    "gsd_y_m_per_px": record.gsd_y_m_per_px,
-                    "coordinate_units": record.coordinate_units,
+                    "split_group_key": rec.split_group_key,
+                    "width_px": rec.width_px,
+                    "height_px": rec.height_px,
+                    "gsd_x_m_per_px": rec.gsd_x_m_per_px,
+                    "gsd_y_m_per_px": rec.gsd_y_m_per_px,
+                    "coordinate_units": rec.coordinate_units,
                     "label_units": "normalized_xywh",
                     "box_count": len(yolo_lines),
+                    "is_hard_negative": len(yolo_lines) == 0,
+                    "rotation_deg": rotation_deg,
                     "source_formats": sorted(source_formats),
-                    "label_source": record.label_source,
-                    "task_type": record.task_type,
-                    "reviewed_for_standalone_boulder": record.reviewed_for_standalone_boulder,
-                    "license": record.license,
-                    "provenance_notes": record.provenance_notes,
-                    "source_image_path": str(record.image_path) if record.image_path else None,
+                    "label_source": rec.label_source,
+                    "task_type": rec.task_type,
+                    "reviewed_for_standalone_boulder": rec.reviewed_for_standalone_boulder,
+                    "license": rec.license,
+                    "provenance_notes": rec.provenance_notes,
+                    "source_image_path": str(rec.image_path) if rec.image_path else None,
                     "copied_image_rel": copied_image_rel,
                     "label_rel": label_file.relative_to(out_root).as_posix(),
                 }
             )
 
+        for record in split_tiles:
+            _write_record_outputs(record, record.image_id, rotation_deg=0)
+            if (
+                split_name == "train"
+                and copy_images
+                and rotation_angles
+                and record.image_path is not None
+                and record.image_path.is_file()
+            ):
+                for angle in rotation_angles:
+                    if angle not in (90, 270):
+                        raise ValueError(f"Unsupported rotation angle {angle}; expected 90 or 270")
+                    rot_boxes: list[CuratedBox] = []
+                    rot_w, rot_h = record.height_px, record.width_px
+                    for box in record.boxes:
+                        r_box, rot_w, rot_h = rotate_box_px(
+                            box, record.width_px, record.height_px, angle
+                        )
+                        rot_boxes.append(r_box)
+                    rot_rec = TileRecord(
+                        image_id=f"{record.image_id}_rot{angle}",
+                        source_observation_id=record.source_observation_id,
+                        site_id=record.site_id,
+                        image_path=record.image_path,
+                        width_px=rot_w,
+                        height_px=rot_h,
+                        gsd_x_m_per_px=record.gsd_y_m_per_px,
+                        gsd_y_m_per_px=record.gsd_x_m_per_px,
+                        coordinate_units=record.coordinate_units,
+                        label_source=record.label_source,
+                        license=record.license,
+                        task_type=record.task_type,
+                        reviewed_for_standalone_boulder=record.reviewed_for_standalone_boulder,
+                        provenance_notes=f"{record.provenance_notes}; augmented_rot={angle}deg",
+                        upstream_split=record.upstream_split,
+                        boxes=rot_boxes,
+                    )
+                    _write_record_outputs(rot_rec, rot_rec.image_id, rotation_deg=angle)
+                    augmented_rotations += 1
+
+        total_split_written = positive_tiles + negative_tiles
         split_counts[split_name] = {
-            "tile_count": len(split_tiles),
+            "tile_count": total_split_written,
+            "source_tile_count": len(split_tiles),
+            "augmented_rotations": augmented_rotations,
+            "positive_tile_count": positive_tiles,
+            "negative_tile_count": negative_tiles,
+            "negative_tile_ratio": round(
+                float(negative_tiles) / float(total_split_written), 4
+            )
+            if total_split_written > 0
+            else 0.0,
             "box_count": tile_boxes_total,
-            "unique_groups": len({tile.split_group_key for tile in split_tiles}),
-            "unique_observations": len({tile.source_observation_id for tile in split_tiles}),
+            "unique_groups": len(split_groups),
+            "unique_observations": len(split_observations),
         }
 
     (out_root / "dataset.yaml").write_text(_format_yolo_yaml(out_root), encoding="utf-8")
@@ -262,6 +438,19 @@ def main(argv: list[str] | None = None) -> int:
             "reviewed_for_standalone_boulder=True."
         ),
     )
+    parser.add_argument(
+        "--target-negative-ratio",
+        type=float,
+        default=0.12,
+        help="Target maximum fraction of empty hard-negative tiles in training split (default: 0.12).",
+    )
+    parser.add_argument(
+        "--rotation-angles",
+        type=int,
+        nargs="*",
+        default=[90, 270],
+        help="Exact orthogonal CCW rotation angles for train augmentation (default: 90 270).",
+    )
     args = parser.parse_args(argv)
 
     summary = prepare_yolo_dataset(
@@ -276,6 +465,8 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         copy_images=args.copy_images,
         include_reviewed_bickel=args.include_reviewed_bickel,
+        target_negative_ratio=args.target_negative_ratio,
+        rotation_angles=tuple(args.rotation_angles),
     )
     print(json.dumps(summary, indent=2))
     return 0

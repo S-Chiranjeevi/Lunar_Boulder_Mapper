@@ -125,7 +125,7 @@ def run_training(
             "scale": scale,
             "erasing": erasing,
             "max_det": max_detections,
-            "close_mosaic_epochs": 0 if mosaic <= 0.0 else min(10, max(0, epochs - 1)),
+            "close_mosaic_epochs": 0 if mosaic <= 0.0 else min(config.close_mosaic, max(0, epochs - 1)),
             "train_images_available": dataset_summary.train_images,
             "train_images_used": max(1, round(dataset_summary.train_images * fraction)),
             "validation_images": dataset_summary.val_images,
@@ -134,6 +134,8 @@ def run_training(
             "split_counts": split_summary.get("splits", {}),
             "data_yaml": str(dataset_summary.data_yaml_path.resolve()),
             "training_run_dir": training["save_dir"],
+            "model_metadata_path": training.get("model_metadata_path"),
+            "optimal_confidence_threshold": training.get("optimal_confidence_threshold"),
         },
         "evaluation": {
             "split": "test",
@@ -160,13 +162,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", type=Path, default=Path("runs/moonsafe"))
     parser.add_argument("--name", default="lunar-boulder-prototype")
     parser.add_argument(
-        "--weights", default="yolov8n.pt", help="Initial Ultralytics checkpoint or model name."
+        "--weights", default="yolo11s.pt", help="Initial Ultralytics checkpoint or model name."
     )
     parser.add_argument(
-        "--epochs", type=int, default=5, help="Short prototype run; configure for experiments."
+        "--epochs", type=int, default=100, help="Training epochs (default: 100)."
     )
     parser.add_argument("--image-size", type=int, default=640)
-    parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--device", default="cpu", help="Ultralytics device, e.g. cpu or 0.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--workers", type=int, default=0, help="Use 0 for portability on Windows.")
@@ -178,8 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--lr0", type=float, default=0.0004)
     parser.add_argument("--warmup-epochs", type=float, default=0.0)
-    parser.add_argument("--mosaic", type=float, default=0.0)
-    parser.add_argument("--scale", type=float, default=0.2)
+    parser.add_argument("--mosaic", type=float, default=0.75)
+    parser.add_argument("--scale", type=float, default=0.5)
     parser.add_argument("--erasing", type=float, default=0.0)
     parser.add_argument("--max-det", type=int, default=1000)
     parser.add_argument("--optimizer", default="AdamW")

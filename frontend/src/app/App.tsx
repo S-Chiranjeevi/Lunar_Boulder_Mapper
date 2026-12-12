@@ -830,9 +830,9 @@ export function App() {
         size_method: 'max_bbox_extent',
         include_landing_advice: false,
         detection_options: {
-          confidence_threshold: 0.25,
-          tile_size: 640,
-          tile_overlap_ratio: 0.1,
+          confidence_threshold: 0.30,
+          tile_size: 512,
+          tile_overlap_ratio: 0.22,
           merge_strategy: 'nms',
           slicing_backend: 'builtin',
         },
@@ -918,7 +918,7 @@ export function App() {
     setIsUploading(true);
     setUploadError(null);
     try {
-      const prepared = await downscaleRasterFile(pendingFile, 1024, 0.88);
+      const prepared = await downscaleRasterFile(pendingFile, 1024, 0.88, 1600);
       const parsedGsd = Number(gsdInput);
       const baseGsd =
         Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : storedManifest.gsd_x_m_per_px;

@@ -62,37 +62,191 @@ def _inference_context() -> contextlib.AbstractContextManager[Any]:
     return contextlib.nullcontext()
 
 
+def _apply_clahe_u8(gray: np.ndarray, *, clip_limit: float = 2.0, grid_size: tuple[int, int] = (8, 8)) -> np.ndarray:
+    """Apply contrast-limited adaptive histogram equalization (CLAHE) to a uint8 grayscale image."""
+    if _has_package("cv2"):
+        import cv2  # type: ignore[import-not-found]
+
+        clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=grid_size)
+        return clahe.apply(gray)
+
+    h, w = gray.shape
+    if h < 8 or w < 8:
+        return gray
+
+    gx, gy = grid_size
+    tile_h = max(1, (h + gy - 1) // gy)
+    tile_w = max(1, (w + gx - 1) // gx)
+
+    cdfs = np.zeros((gy, gx, 256), dtype=np.float32)
+    for ty in range(gy):
+        y0 = ty * tile_h
+        y1 = min(h, (ty + 1) * tile_h)
+        if y1 <= y0:
+            cdfs[ty, :] = np.arange(256, dtype=np.float32)
+            continue
+        for tx in range(gx):
+            x0 = tx * tile_w
+            x1 = min(w, (tx + 1) * tile_w)
+            if x1 <= x0:
+                cdfs[ty, tx] = np.arange(256, dtype=np.float32)
+                continue
+            patch = gray[y0:y1, x0:x1]
+            hist = np.bincount(patch.ravel(), minlength=256).astype(np.float32)
+            limit = max(1.0, clip_limit * (patch.size / 256.0))
+            excess = float(np.sum(np.maximum(hist - limit, 0.0)))
+            hist = np.minimum(hist, limit) + (excess / 256.0)
+            cdf = np.cumsum(hist)
+            cdf_min = float(cdf[0])
+            denom = max(1.0, float(cdf[-1]) - cdf_min)
+            cdfs[ty, tx] = np.clip((cdf - cdf_min) * (255.0 / denom), 0.0, 255.0)
+
+    ys = np.clip((np.arange(h, dtype=np.float32) + 0.5) / tile_h - 0.5, 0.0, gy - 1.0001)
+    xs = np.clip((np.arange(w, dtype=np.float32) + 0.5) / tile_w - 0.5, 0.0, gx - 1.0001)
+    y0_idx = np.floor(ys).astype(np.int32)
+    x0_idx = np.floor(xs).astype(np.int32)
+    y1_idx = np.minimum(y0_idx + 1, gy - 1)
+    x1_idx = np.minimum(x0_idx + 1, gx - 1)
+    wy = (ys - y0_idx)[:, None]
+    wx = (xs - x0_idx)[None, :]
+
+    v00 = cdfs[y0_idx[:, None], x0_idx[None, :], gray]
+    v01 = cdfs[y0_idx[:, None], x1_idx[None, :], gray]
+    v10 = cdfs[y1_idx[:, None], x0_idx[None, :], gray]
+    v11 = cdfs[y1_idx[:, None], x1_idx[None, :], gray]
+    top = v00 * (1.0 - wx) + v01 * wx
+    bot = v10 * (1.0 - wx) + v11 * wx
+    return np.clip(np.round(top * (1.0 - wy) + bot * wy), 0.0, 255.0).astype(np.uint8)
+
+
+def _enhance_low_contrast_u8(gray: np.ndarray, *, std_threshold: float = 28.0) -> np.ndarray:
+    """Enhance low-dynamic-range lunar terrain patches via CLAHE when std < 28."""
+    std_val = float(np.std(gray))
+    if 1.0 < std_val < std_threshold:
+        return _apply_clahe_u8(gray, clip_limit=2.0, grid_size=(8, 8))
+    return gray
+
+
 def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
-    """Convert 8-bit, 16-bit, or float NAC imagery to HxWx3 uint8 RGB for YOLO."""
+    """Convert 8-bit, 16-bit, or float NAC imagery to HxWx3 uint8 RGB with percentile + CLAHE normalization."""
     if image.mode in {"I;16", "I;16B", "I;16L", "I", "F"}:
         arr = np.asarray(image, dtype=np.float32)
         finite_mask = np.isfinite(arr)
         if not np.any(finite_mask):
             return np.zeros((*arr.shape, 3), dtype=np.uint8)
-        lo = float(np.min(arr[finite_mask]))
-        hi = float(np.max(arr[finite_mask]))
-        if hi > lo:
-            clean = np.where(finite_mask, arr, lo)
-            norm = np.clip((clean - lo) * (255.0 / (hi - lo)), 0.0, 255.0).astype(np.uint8)
-        else:
+
+        nodata_mask = (~finite_mask) | (arr == -9999.0) | (arr <= -1e30)
+        candidate_mask = ~nodata_mask
+        finite_count = int(np.sum(candidate_mask))
+        if finite_count == 0:
+            candidate_mask = finite_mask
+            finite_count = int(np.sum(candidate_mask))
+
+        nonzero_mask = candidate_mask & (arr != 0.0)
+        nonzero_count = int(np.sum(nonzero_mask))
+        valid_mask = (
+            nonzero_mask
+            if nonzero_count >= max(16, int(0.05 * finite_count))
+            else candidate_mask
+        )
+
+        valid_vals = arr[valid_mask]
+        lo, hi = (float(v) for v in np.nanpercentile(valid_vals, [1.0, 99.0]))
+        if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
+            lo = float(np.min(valid_vals))
+            hi = float(np.max(valid_vals))
+        if hi <= lo:
             norm = np.zeros(arr.shape, dtype=np.uint8)
+        else:
+            clean = np.where(valid_mask, arr, lo)
+            norm = np.clip((clean - lo) * (255.0 / (hi - lo)), 0.0, 255.0).astype(np.uint8)
+            norm = np.where(valid_mask, norm, 0)
+        norm = _enhance_low_contrast_u8(norm)
         return np.repeat(norm[:, :, None], 3, axis=2)
 
     if image.mode == "L":
-        gray = np.asarray(image, dtype=np.uint8)
+        gray = _enhance_low_contrast_u8(np.asarray(image, dtype=np.uint8))
         return np.repeat(gray[:, :, None], 3, axis=2)
 
-    if image.mode == "RGB":
-        return np.asarray(image, dtype=np.uint8)
+    rgb_arr = np.asarray(image if image.mode == "RGB" else image.convert("RGB"), dtype=np.uint8)
+    lum = (
+        0.299 * rgb_arr[:, :, 0].astype(np.float32)
+        + 0.587 * rgb_arr[:, :, 1].astype(np.float32)
+        + 0.114 * rgb_arr[:, :, 2].astype(np.float32)
+    )
+    lum_std = float(np.std(lum))
+    if 1.0 < lum_std < 28.0:
+        lum_u8 = np.clip(np.round(lum), 0.0, 255.0).astype(np.uint8)
+        enhanced = _apply_clahe_u8(lum_u8, clip_limit=2.0, grid_size=(8, 8))
+        gain = enhanced.astype(np.float32) / np.maximum(lum, 1.0)
+        rgb_arr = np.clip(np.round(rgb_arr.astype(np.float32) * gain[:, :, None]), 0.0, 255.0).astype(np.uint8)
+    return rgb_arr
 
-    rgb = image.convert("RGB")
-    return np.asarray(rgb, dtype=np.uint8)
+
+def _adaptive_tile_size(
+    tile_size: int | tuple[int, int] | None,
+    image_size: int = 640,
+) -> tuple[int, int] | None:
+    """Ensure sliced tile dimensions never exceed inference image_size (preserving >=1.0x resolution)."""
+    if tile_size is None:
+        return None
+    tw, th = (tile_size, tile_size) if isinstance(tile_size, int) else tile_size
+    cap = max(1, int(image_size))
+    return (max(1, min(int(tw), cap)), max(1, min(int(th), cap)))
+
+
+def _is_clipped_on_covered_internal_edge(
+    win: Any,
+    bx1: float,
+    by1: float,
+    bx2: float,
+    by2: float,
+    windows: Sequence[Any],
+    inf_width_px: int,
+    inf_height_px: int,
+    *,
+    edge_tol_px: float = 3.0,
+) -> bool:
+    """Return True when a tile-local box touches an internal tile border overlapped by a neighbor."""
+    if len(windows) <= 1:
+        return False
+
+    gx1 = win.x0 + bx1
+    gy1 = win.y0 + by1
+    gx2 = win.x0 + bx2
+    gy2 = win.y0 + by2
+
+    touches_left = win.x0 > 0 and bx1 <= edge_tol_px
+    touches_right = win.x1 < inf_width_px and bx2 >= (win.width - edge_tol_px)
+    touches_top = win.y0 > 0 and by1 <= edge_tol_px
+    touches_bottom = win.y1 < inf_height_px and by2 >= (win.height - edge_tol_px)
+
+    if not (touches_left or touches_right or touches_top or touches_bottom):
+        return False
+
+    for nb in windows:
+        if nb is win or nb.tile_id == win.tile_id:
+            continue
+        if touches_left and nb.x0 < win.x0 and nb.x1 > max(gx2, win.x0 + edge_tol_px):
+            if nb.y0 < gy2 and nb.y1 > gy1:
+                return True
+        if touches_right and nb.x1 > win.x1 and nb.x0 < min(gx1, win.x1 - edge_tol_px):
+            if nb.y0 < gy2 and nb.y1 > gy1:
+                return True
+        if touches_top and nb.y0 < win.y0 and nb.y1 > max(gy2, win.y0 + edge_tol_px):
+            if nb.x0 < gx2 and nb.x1 > gx1:
+                return True
+        if touches_bottom and nb.y1 > win.y1 and nb.y0 < min(gy1, win.y1 - edge_tol_px):
+            if nb.x0 < gx2 and nb.x1 > gx1:
+                return True
+
+    return False
 
 
 _MODEL_CACHE: dict[Path, Any] = {}
 _MODEL_CACHE_LOCK = threading.Lock()
-_MAX_INFERENCE_EDGE_PX = 1024
-_PRE_MERGE_MAX_DETECTIONS = 400
+_MAX_INFERENCE_EDGE_PX = 1536
+_PRE_MERGE_MAX_DETECTIONS = 1200
 
 
 class _UltralyticsTilePredictor:
@@ -341,10 +495,14 @@ class BoulderDetector:
                         y2 * inv_scale_y,
                     ]
         else:
+            effective_tile_dims = _adaptive_tile_size(
+                self.config.tile_dimensions,
+                self.config.image_size,
+            )
             windows = generate_tile_windows(
                 inf_width_px,
                 inf_height_px,
-                self.config.tile_dimensions,
+                effective_tile_dims,
                 self.config.tile_overlap_ratio,
             )
             tile_detections: list[dict[str, Any]] = []
@@ -360,6 +518,18 @@ class BoulderDetector:
                     if conf < self.config.confidence_threshold:
                         continue
                     bx1, by1, bx2, by2 = (float(v) for v in pred["bbox_px"])
+                    if _is_clipped_on_covered_internal_edge(
+                        win,
+                        bx1,
+                        by1,
+                        bx2,
+                        by2,
+                        windows,
+                        inf_width_px,
+                        inf_height_px,
+                        edge_tol_px=3.0,
+                    ):
+                        continue
                     gx1 = max(0.0, min(float(orig_width_px), (bx1 + win.x0) * inv_scale_x))
                     gy1 = max(0.0, min(float(orig_height_px), (by1 + win.y0) * inv_scale_y))
                     gx2 = max(0.0, min(float(orig_width_px), (bx2 + win.x0) * inv_scale_x))
@@ -430,11 +600,14 @@ def detect_boulders(
     opts = dict(options or {})
     if weights_path is not None:
         opts.setdefault("weights_path", weights_path)
-    opts.setdefault("tile_size", 640)
-    opts.setdefault("tile_overlap_ratio", 0.1)
-    opts.setdefault("image_size", 640)
+    image_size = int(opts.setdefault("image_size", 640))
+    opts["tile_size"] = _adaptive_tile_size(opts.get("tile_size", 512), image_size)
+    opts.setdefault("tile_overlap_ratio", 0.22)
+    opts.setdefault("iou_threshold", 0.45)
+    opts.setdefault("merge_iou_threshold", 0.45)
     opts.setdefault("merge_strategy", "nms")
     opts.setdefault("slicing_backend", "builtin")
+    opts.setdefault("max_inference_dim", _MAX_INFERENCE_EDGE_PX)
     config = DetectorConfig(**opts)
     detector = BoulderDetector(config)
     return detector.detect(image_path, image_metadata=image_metadata)

@@ -207,23 +207,35 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
 
         cfg = DetectorConfig(weights_path=None, model_version="v2")
         self.assertEqual(cfg.tile_size, 512)
-        self.assertEqual(cfg.image_size, 800)
+        self.assertEqual(cfg.image_size, 640)
+        self.assertEqual(cfg.tile_overlap_ratio, 0.22)
+        self.assertEqual(cfg.iou_threshold, 0.45)
+        self.assertEqual(cfg.merge_iou_threshold, 0.45)
         self.assertEqual(cfg.confidence_threshold, 0.25)
-        self.assertEqual(cfg.merge_strategy, "wbf")
+        self.assertEqual(cfg.merge_strategy, "nms")
         self.assertEqual(cfg.max_detections, 10000)
         self.assertEqual(cfg.per_tile_max_detections, 1000)
 
         train_cfg = TrainConfig(dataset_path=".")
-        self.assertEqual(train_cfg.mosaic, 0.0)
-        self.assertEqual(train_cfg.erasing, 0.0)
+        self.assertEqual(str(train_cfg.base_weights), "yolo11s.pt")
+        self.assertEqual(train_cfg.epochs, 100)
+        self.assertEqual(train_cfg.patience, 20)
+        self.assertEqual(train_cfg.mosaic, 0.75)
+        self.assertEqual(train_cfg.close_mosaic, 12)
+        self.assertEqual(train_cfg.scale, 0.5)
+        self.assertEqual(train_cfg.mixup, 0.1)
+        self.assertEqual(train_cfg.copy_paste, 0.15)
+        self.assertEqual(train_cfg.hsv_v, 0.35)
+        self.assertEqual(train_cfg.box, 7.5)
         self.assertEqual(train_cfg.optimizer, "AdamW")
         self.assertEqual(train_cfg.max_detections, 1000)
 
         tile = np.zeros((64, 64, 3), dtype=np.uint8)
         self.assertEqual(predictor(tile, cfg), [])
         self.assertEqual(captured_kwargs["max_det"], 1000)
-        self.assertEqual(captured_kwargs["imgsz"], 800)
+        self.assertEqual(captured_kwargs["imgsz"], 640)
         self.assertEqual(captured_kwargs["conf"], 0.25)
+        self.assertEqual(captured_kwargs["iou"], 0.45)
 
     def test_max_inference_dim_rescales_boxes_to_original_coords(self) -> None:
         seen_shapes = []
@@ -278,11 +290,36 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
         self.assertEqual(len(out), 4)
         self.assertEqual(calls, [4])
 
-        # Verify >1024px raster is internally capped at 1024px and boxes scale back to 2048px.
+        # Verify <=1536px raster runs at native 1.0x zero-downscale, while >1536px scales back cleanly.
         seen_shapes: list[tuple[int, int, int]] = []
 
         def fake_tile_predictor(tile_rgb, _cfg):
             seen_shapes.append(tile_rgb.shape)
+            return [{"bbox_px": [10.0, 20.0, 30.0, 40.0], "confidence": 0.9}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            native_path = Path(tmp) / "native_1536.png"
+            Image.new("L", (1536, 512), color=128).save(native_path)
+            detector = BoulderDetector(
+                DetectorConfig(
+                    model_version="v2",
+                    image_size=640,
+                    tile_size=800,  # clamped by _adaptive_tile_size to <= 640
+                    tile_overlap_ratio=0.0,
+                    merge_strategy="nms",
+                ),
+                tile_predictor=fake_tile_predictor,
+            )
+            native_dets = detector.detect(native_path, image_id="native_01")
+        self.assertTrue(all(shape[1] <= 640 for shape in seen_shapes))
+        self.assertEqual(len(seen_shapes), 3)
+        self.assertEqual(sum(s[1] for s in seen_shapes), 1920)
+        self.assertEqual(native_dets[0]["bbox_px"], [10.0, 20.0, 30.0, 40.0])
+
+        seen_shapes_capped: list[tuple[int, int, int]] = []
+
+        def fake_capped_predictor(tile_rgb, _cfg):
+            seen_shapes_capped.append(tile_rgb.shape)
             return [{"bbox_px": [10.0, 20.0, 30.0, 40.0], "confidence": 0.9}]
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -295,12 +332,104 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
                     tile_size=1024,
                     tile_overlap_ratio=0.1,
                     merge_strategy="nms",
+                    max_inference_dim=1024,
                 ),
-                tile_predictor=fake_tile_predictor,
+                tile_predictor=fake_capped_predictor,
             )
             dets = detector.detect(large_path, image_id="large_01")
-        self.assertEqual(seen_shapes, [(512, 1024, 3)])
+        self.assertEqual(seen_shapes_capped, [(512, 640, 3), (512, 640, 3)])
         self.assertEqual(dets[0]["bbox_px"], [20.0, 40.0, 60.0, 80.0])
+
+    def test_internal_tile_edge_suppression_and_percentile_clahe_and_training_helpers(self) -> None:
+        import numpy as np
+        from ml.detector.inference import _adaptive_tile_size, _to_uint8_rgb
+        from ml.detector.training import extract_validation_summary, load_yolo_with_fallback
+
+        self.assertEqual(_adaptive_tile_size(800, 640), (640, 640))
+        self.assertEqual(_adaptive_tile_size(512, 640), (512, 512))
+
+        # Test NoData + 1st-99th percentile + CLAHE contrast normalization on low-std float image
+        arr = np.full((64, 64), 120.0, dtype=np.float32)
+        arr[:8, :] = -9999.0  # NoData border
+        arr[20:30, 20:30] = 128.0
+        arr[40:50, 40:50] = 112.0
+        arr[32, 32] = 5000.0  # extreme single-pixel outlier should be clipped by 99th percentile
+        rgb = _to_uint8_rgb(Image.fromarray(arr, mode="F"))
+        self.assertEqual(rgb.shape, (64, 64, 3))
+        self.assertEqual(rgb.dtype, np.uint8)
+        self.assertTrue(int(np.max(rgb[20:30, 20:30])) > int(np.min(rgb[40:50, 40:50])))
+
+        # Test internal tile-edge clipping suppression discards split edge fragments
+        def edge_fragment_predictor(tile_rgb, _cfg):
+            # Tile 0 spans x=[0, 100], Tile 1 spans x=[78, 180]
+            if not hasattr(edge_fragment_predictor, "call_idx"):
+                edge_fragment_predictor.call_idx = 0  # type: ignore[attr-defined]
+            idx = edge_fragment_predictor.call_idx  # type: ignore[attr-defined]
+            edge_fragment_predictor.call_idx += 1  # type: ignore[attr-defined]
+            if idx == 0:
+                # True unclipped boulder in overlap + valid boulder near outer left x=1
+                return [
+                    {"bbox_px": [82.0, 40.0, 94.0, 52.0], "confidence": 0.90},
+                    {"bbox_px": [1.0, 20.0, 12.0, 32.0], "confidence": 0.85},
+                ]
+            # Partial box clipped within 3px of Tile 1's internal left edge (x0=78)
+            return [{"bbox_px": [1.0, 40.0, 10.0, 52.0], "confidence": 0.95}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "edge_test.png"
+            Image.new("L", (180, 100), color=128).save(img_path)
+            dets = BoulderDetector(
+                DetectorConfig(
+                    model_version="edge-test",
+                    image_size=128,
+                    tile_size=100,
+                    tile_overlap_ratio=0.22,
+                    merge_strategy="nms",
+                    confidence_threshold=0.3,
+                ),
+                tile_predictor=edge_fragment_predictor,
+            ).detect(img_path)
+        self.assertEqual(len(dets), 2)
+        self.assertEqual(dets[0]["bbox_px"], [82.0, 40.0, 94.0, 52.0])
+        self.assertEqual(dets[1]["bbox_px"], [1.0, 20.0, 12.0, 32.0])
+
+        # Test yolo11s.pt -> yolov8s.pt fallback and F1 confidence threshold extraction
+        tried: list[str] = []
+
+        def fake_yolo_factory(weights: str):
+            tried.append(weights)
+            if weights == "yolo11s.pt":
+                raise FileNotFoundError("yolo11s.pt unavailable")
+            return f"loaded:{weights}"
+
+        model, resolved = load_yolo_with_fallback("yolo11s.pt", yolo_factory=fake_yolo_factory)
+        self.assertEqual(tried, ["yolo11s.pt", "yolov8s.pt"])
+        self.assertEqual(resolved, "yolov8s.pt")
+        self.assertEqual(model, "loaded:yolov8s.pt")
+
+        class _FakeBoxMetrics:
+            mp = 0.88
+            mr = 0.81
+            map50 = 0.86
+            map = 0.54
+            f1_curve = np.array([[0.3, 0.72, 0.84, 0.65]])
+            px = np.array([0.1, 0.25, 0.42, 0.75])
+
+        class _FakeValResults:
+            box = _FakeBoxMetrics()
+            results_dict = {
+                "metrics/precision(B)": 0.88,
+                "metrics/recall(B)": 0.81,
+                "metrics/mAP50(B)": 0.86,
+                "metrics/mAP50-95(B)": 0.54,
+            }
+
+        summary = extract_validation_summary(_FakeValResults())
+        self.assertEqual(summary["precision"], 0.88)
+        self.assertEqual(summary["recall"], 0.81)
+        self.assertEqual(summary["map50"], 0.86)
+        self.assertEqual(summary["map50_95"], 0.54)
+        self.assertEqual(summary["optimal_confidence_threshold"], 0.42)
 
 
 if __name__ == "__main__":

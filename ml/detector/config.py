@@ -20,14 +20,14 @@ class DetectorConfig:
 
     model_version: str = "yolo-lunar-boulder-untrained"
     weights_path: str | Path | None = None
-    image_size: int = 800
+    image_size: int = 640
     confidence_threshold: float = 0.25
     iou_threshold: float = 0.45
     tile_size: int | tuple[int, int] | None = 512
-    tile_overlap_ratio: float = 0.2
-    merge_iou_threshold: float = 0.5
+    tile_overlap_ratio: float = 0.22
+    merge_iou_threshold: float = 0.45
     merge_ios_threshold: float = 0.8
-    merge_strategy: MergeStrategy = "wbf"
+    merge_strategy: MergeStrategy = "nms"
     slicing_backend: SlicingBackend = "auto"
     max_detections: int = 10000
     per_tile_max_detections: int = 1000
@@ -83,10 +83,11 @@ class TrainConfig:
     """Training configuration consuming dataset-preparation output."""
 
     dataset_path: str | Path
-    base_weights: str | Path = "yolov8n.pt"
-    model_version: str = "yolov8n-lunar-boulder"
+    base_weights: str | Path = "yolo11s.pt"
+    model_version: str = "yolo11s-lunar-boulder"
     image_size: int = 640
-    epochs: int = 50
+    epochs: int = 100
+    patience: int = 20
     batch_size: int = 16
     device: str | None = None
     project_dir: str | Path = "runs/detect"
@@ -96,12 +97,16 @@ class TrainConfig:
     optimizer: str = "AdamW"
     cos_lr: bool = True
     warmup_epochs: float = 0.0
-    mosaic: float = 0.0
-    scale: float = 0.2
+    mosaic: float = 0.75
+    close_mosaic: int = 12
+    scale: float = 0.5
+    mixup: float = 0.1
+    copy_paste: float = 0.15
     erasing: float = 0.0
     hsv_h: float = 0.0
     hsv_s: float = 0.0
-    hsv_v: float = 0.2
+    hsv_v: float = 0.35
+    box: float = 7.5
     flipud: float = 0.5
     fliplr: float = 0.5
     max_detections: int = 1000
@@ -114,8 +119,18 @@ class TrainConfig:
             raise ValueError("image_size must be > 0")
         if self.epochs <= 0:
             raise ValueError("epochs must be > 0")
+        if self.patience < 0:
+            raise ValueError("patience must be >= 0")
         if self.batch_size <= 0:
             raise ValueError("batch_size must be > 0")
+        if self.close_mosaic < 0:
+            raise ValueError("close_mosaic must be >= 0")
+        if not 0.0 <= self.mixup <= 1.0:
+            raise ValueError("mixup must be in [0.0, 1.0]")
+        if not 0.0 <= self.copy_paste <= 1.0:
+            raise ValueError("copy_paste must be in [0.0, 1.0]")
+        if self.box <= 0.0:
+            raise ValueError("box loss gain must be > 0")
         if self.max_detections <= 0:
             raise ValueError("max_detections must be > 0")
         if not 0.0 < self.fraction <= 1.0:

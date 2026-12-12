@@ -23,6 +23,11 @@ class PreparedDatasetSummary:
     val_images: int
     val_labels: int
     class_names: dict[int, str]
+    train_positive_labels: int = 0
+    train_negative_labels: int = 0
+    val_positive_labels: int = 0
+    val_negative_labels: int = 0
+    train_negative_ratio: float = 0.0
 
 
 def _parse_simple_yaml(text: str) -> dict[str, Any]:
@@ -99,12 +104,15 @@ def _resolve_data_yaml(dataset_path: str | Path) -> Path:
     )
 
 
-def _count_split(images_dir: Path) -> tuple[int, int]:
+def _count_split(images_dir: Path) -> tuple[int, int, int, int]:
     if not images_dir.is_dir():
-        return (0, 0)
+        return (0, 0, 0, 0)
     images = [p for p in images_dir.rglob("*") if p.is_file() and p.suffix.lower() in _IMAGE_EXTENSIONS]
-    # Standard Ultralytics layout maps .../images/<split>/foo.png -> .../labels/<split>/foo.txt
+    # Standard Ultralytics layout maps .../images/<split>/foo.png -> .../labels/<split>/foo.txt.
+    # Empty .txt label files are retained as valid hard-negative background tiles.
     labels_found = 0
+    positive_labels = 0
+    negative_labels = 0
     for img_path in images:
         parts = list(img_path.parts)
         label_candidates = [img_path.with_suffix(".txt")]
@@ -115,16 +123,21 @@ def _count_split(images_dir: Path) -> tuple[int, int]:
             label_candidates.insert(0, Path(*label_parts).with_suffix(".txt"))
         for lbl_path in label_candidates:
             if lbl_path.is_file():
-                _validate_yolo_label_file(lbl_path)
+                has_boxes = _validate_yolo_label_file(lbl_path)
                 labels_found += 1
+                if has_boxes:
+                    positive_labels += 1
+                else:
+                    negative_labels += 1
                 break
-    return (len(images), labels_found)
+    return (len(images), labels_found, positive_labels, negative_labels)
 
 
-def _validate_yolo_label_file(label_path: Path) -> None:
+def _validate_yolo_label_file(label_path: Path) -> bool:
+    """Validate a YOLO box label file; empty files represent valid hard-negative tiles."""
     content = label_path.read_text(encoding="utf-8").strip()
     if not content:
-        return
+        return False
     for line_no, raw_line in enumerate(content.splitlines(), start=1):
         tokens = raw_line.strip().split()
         if len(tokens) < 5:
@@ -140,6 +153,7 @@ def _validate_yolo_label_file(label_path: Path) -> None:
             raise DatasetUnavailableError(
                 f"YOLO box values out of normalized [0, 1] bounds in {label_path}:{line_no}"
             )
+    return True
 
 
 def validate_prepared_dataset(dataset_path: str | Path) -> PreparedDatasetSummary:
@@ -160,7 +174,7 @@ def validate_prepared_dataset(dataset_path: str | Path) -> PreparedDatasetSummar
         raise DatasetUnavailableError(f"Dataset YAML {yaml_path} is missing a 'train' split path")
 
     train_dir = (root_dir / str(train_rel)).resolve() if not Path(str(train_rel)).is_absolute() else Path(str(train_rel))
-    train_images, train_labels = _count_split(train_dir)
+    train_images, train_labels, train_pos, train_neg = _count_split(train_dir)
     if train_images == 0 or train_labels == 0:
         raise DatasetUnavailableError(
             f"Prepared training split lacks labeled images (images={train_images}, labels={train_labels}) at {train_dir}"
@@ -168,9 +182,11 @@ def validate_prepared_dataset(dataset_path: str | Path) -> PreparedDatasetSummar
 
     val_images = 0
     val_labels = 0
+    val_pos = 0
+    val_neg = 0
     if val_rel:
         val_dir = (root_dir / str(val_rel)).resolve() if not Path(str(val_rel)).is_absolute() else Path(str(val_rel))
-        val_images, val_labels = _count_split(val_dir)
+        val_images, val_labels, val_pos, val_neg = _count_split(val_dir)
 
     raw_names = parsed.get("names", {0: "boulder"})
     if isinstance(raw_names, list):
@@ -180,6 +196,8 @@ def validate_prepared_dataset(dataset_path: str | Path) -> PreparedDatasetSummar
     else:
         class_names = {0: "boulder"}
 
+    train_neg_ratio = float(train_neg) / float(train_labels) if train_labels > 0 else 0.0
+
     return PreparedDatasetSummary(
         data_yaml_path=yaml_path,
         root_dir=root_dir,
@@ -188,4 +206,9 @@ def validate_prepared_dataset(dataset_path: str | Path) -> PreparedDatasetSummar
         val_images=val_images,
         val_labels=val_labels,
         class_names=class_names,
+        train_positive_labels=train_pos,
+        train_negative_labels=train_neg,
+        val_positive_labels=val_pos,
+        val_negative_labels=val_neg,
+        train_negative_ratio=round(train_neg_ratio, 4),
     )

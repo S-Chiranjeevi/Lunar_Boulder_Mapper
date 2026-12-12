@@ -96,8 +96,9 @@ async function decodeRasterDimensionsAndDraw(
   file: File,
   maxEdge: number,
   quality: number,
+  triggerAboveEdge: number,
 ): Promise<DownscaledRasterResult | null> {
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined' || /\.tiff?$/i.test(file.name)) return null;
 
   let width = 0;
   let height = 0;
@@ -130,6 +131,19 @@ async function decodeRasterDimensionsAndDraw(
     }
 
     const maxDim = Math.max(width, height);
+    if (maxDim <= triggerAboveEdge) {
+      return {
+        file,
+        originalWidth: width,
+        originalHeight: height,
+        resizedWidth: width,
+        resizedHeight: height,
+        scaleX: 1,
+        scaleY: 1,
+        wasResized: false,
+      };
+    }
+
     const scale = maxDim > maxEdge ? maxEdge / maxDim : 1;
     const resizedWidth = Math.max(1, Math.round(width * scale));
     const resizedHeight = Math.max(1, Math.round(height * scale));
@@ -171,17 +185,17 @@ async function decodeRasterDimensionsAndDraw(
 }
 
 /**
- * Downscale a raster client-side via an offscreen HTML5 <canvas> so its longest edge
- * is capped at `maxEdge` (default 1024px) as JPEG (default 0.88 quality), returning
- * proportional GSD scale factors so meter measurements remain accurate.
- * Gracefully returns the original file for formats browsers cannot decode (e.g. 16-bit TIFF).
+ * Downscale oversized camera rasters (>1600px) client-side via offscreen <canvas>
+ * capped at `maxEdge` (default 1024px) as JPEG (0.88 quality), while preserving native
+ * NAC crops up to 1536px/1600px uncompressed and returning proportional GSD scale factors.
  */
 export async function downscaleRasterFile(
   file: File,
   maxEdge = 1024,
   quality = 0.88,
+  triggerAboveEdge = 1600,
 ): Promise<DownscaledRasterResult> {
-  const decoded = await decodeRasterDimensionsAndDraw(file, maxEdge, quality);
+  const decoded = await decodeRasterDimensionsAndDraw(file, maxEdge, quality, triggerAboveEdge);
   if (decoded) {
     return decoded;
   }
@@ -399,7 +413,7 @@ export async function uploadImage(
   let effectiveGsdY = payload.gsdYMPerPx?.trim() ?? '';
 
   if (!payload.skipDownscale) {
-    const downscaled = await downscaleRasterFile(payload.file, 1024, 0.88);
+    const downscaled = await downscaleRasterFile(payload.file, 1024, 0.88, 1600);
     uploadFileObj = downscaled.file;
     if (downscaled.wasResized) {
       if (effectiveGsdX && Number.isFinite(Number(effectiveGsdX))) {

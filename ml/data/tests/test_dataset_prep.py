@@ -283,7 +283,9 @@ class TestLeakageFreeSplittingAndPipeline(unittest.TestCase):
 
             self.assertEqual(summary["total_accepted_tiles"], 8)
             self.assertEqual(summary["total_excluded_tiles"], 1)
-            self.assertEqual(summary["total_boxes"], 8)
+            # 4 train source tiles * (1 orig + 2 rotations) + 2 val + 2 test = 16 written tiles & boxes
+            self.assertEqual(summary["splits"]["train"]["augmented_rotations"], 8)
+            self.assertEqual(summary["total_boxes"], 16)
             self.assertTrue(summary["zero_group_leakage_verified"])
             self.assertFalse(summary["model_trained"])
             self.assertTrue((out_dir / "dataset.yaml").is_file())
@@ -296,12 +298,74 @@ class TestLeakageFreeSplittingAndPipeline(unittest.TestCase):
                 for line in (out_dir / "provenance_manifest.jsonl").read_text(encoding="utf-8").splitlines()
                 if line.strip()
             ]
-            self.assertEqual(len(manifest_lines), 8)
+            self.assertEqual(len(manifest_lines), 16)
             for row in manifest_lines:
                 self.assertEqual(row["label_units"], "normalized_xywh")
                 self.assertEqual(row["license"], "CC-BY-4.0")
                 self.assertTrue((out_dir / row["label_rel"]).is_file())
                 self.assertTrue((out_dir / row["copied_image_rel"]).is_file())
+
+    def test_hard_negative_retention_and_exact_90_270_rotations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            boulder_dir = root / "bouldering" / "boulder2024"
+            # Build 7 observations for train + val/test with both positive and empty negative tiles
+            for obs_idx in range(1, 10):
+                obs_id = f"M1000000{obs_idx:02d}"
+                img_pos = boulder_dir / "train" / "images" / f"{obs_id}_01_image.png"
+                lbl_pos = boulder_dir / "train" / "labels" / f"{obs_id}_01_image.txt"
+                img_pos.parent.mkdir(parents=True, exist_ok=True)
+                lbl_pos.parent.mkdir(parents=True, exist_ok=True)
+                # Non-square image 200x100 with asymmetric boulder box at [20, 10, 60, 30]
+                # Normalized: xc=0.2, yc=0.2, bw=0.2, bh=0.2 -> wait let's use [20, 10, 80, 30]
+                im = Image.new("L", (200, 100), color=60)
+                for y in range(10, 30):
+                    for x in range(20, 80):
+                        im.putpixel((x, y), 220)
+                im.save(img_pos)
+                # (20+80)/2/200=0.25, (10+30)/2/100=0.20, 60/200=0.30, 20/100=0.20
+                lbl_pos.write_text("0 0.25 0.20 0.30 0.20\n", encoding="utf-8")
+
+                # Add an empty hard-negative tile for every observation (~50% raw, should balance near 12%)
+                img_neg = boulder_dir / "train" / "images" / f"{obs_id}_neg_image.png"
+                lbl_neg = boulder_dir / "train" / "labels" / f"{obs_id}_neg_image.txt"
+                _make_dummy_png(img_neg, 200, 100)
+                lbl_neg.write_text("", encoding="utf-8")
+
+            out_dir = root / "yolo_aug"
+            summary = prepare_yolo_dataset(
+                output_dir=out_dir,
+                bouldering_dir=boulder_dir,
+                copy_images=True,
+                target_negative_ratio=0.12,
+                rotation_angles=(90, 270),
+            )
+            train_info = summary["splits"]["train"]
+            self.assertGreaterEqual(train_info["negative_tile_count"], 1)
+            self.assertLessEqual(train_info["negative_tile_ratio"], 0.25)
+
+            # Verify exact 90 and 270 rotated image+box alignment on bright patch
+            rot90_labels = list((out_dir / "labels" / "train").glob("*_01_rot90.txt"))
+            self.assertGreater(len(rot90_labels), 0)
+            stem = rot90_labels[0].stem
+            rot90_img_path = out_dir / "images" / "train" / f"{stem}.png"
+            with Image.open(rot90_img_path) as rot_im:
+                self.assertEqual(rot_im.size, (100, 200))
+                parts = [float(v) for v in rot90_labels[0].read_text(encoding="utf-8").strip().split()]
+                _, xc, yc, bw, bh = parts
+                cx = int(round(xc * 100))
+                cy = int(round(yc * 200))
+                self.assertEqual(rot_im.getpixel((cx, cy)), 220)
+
+            rot270_lbl_path = out_dir / "labels" / "train" / f"{stem.replace('_rot90', '_rot270')}.txt"
+            rot270_img_path = out_dir / "images" / "train" / f"{stem.replace('_rot90', '_rot270')}.png"
+            with Image.open(rot270_img_path) as rot_im:
+                self.assertEqual(rot_im.size, (100, 200))
+                parts = [float(v) for v in rot270_lbl_path.read_text(encoding="utf-8").strip().split()]
+                _, xc, yc, bw, bh = parts
+                cx = int(round(xc * 100))
+                cy = int(round(yc * 200))
+                self.assertEqual(rot_im.getpixel((cx, cy)), 220)
 
 
 if __name__ == "__main__":
