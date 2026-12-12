@@ -539,15 +539,15 @@ export function TacticalDrawer({
 
         {/* INPUT TAB */}
         {hudTab === 'input' && (
-          <div className="flex-1 lg:flex-none flex flex-col justify-between lg:justify-start gap-3.5 lg:gap-2.5">
-            <div className="flex items-center justify-between font-mono text-xs sm:text-sm lg:text-[10px] text-slate-300 lg:text-slate-400">
+          <div className="flex flex-col gap-3.5 lg:gap-2.5">
+            <div className="flex items-center justify-between font-mono text-sm lg:text-[10px] text-slate-300 lg:text-slate-400">
               <span>ORBITER RASTER UPLOAD</span>
               <button
                 type="button"
                 onClick={onRefreshWorkspace}
                 className="inline-flex items-center gap-1.5 lg:gap-1 text-sm lg:text-[10px] hover:text-white cursor-pointer"
               >
-                <RefreshCw className="w-4 h-4 lg:w-3 lg:h-3" />
+                <RefreshCw className="w-5 h-5 lg:w-3 lg:h-3" />
                 <span>SYNC</span>
               </button>
             </div>
@@ -576,17 +576,19 @@ export function TacticalDrawer({
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped) onChangePendingFile(dropped);
               }}
-              className="w-full flex-1 lg:flex-none min-h-[160px] lg:min-h-0 rounded-2xl lg:rounded-xl border-2 lg:border border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 p-8 lg:p-4 flex flex-col items-center justify-center gap-3 lg:gap-1.5 text-center transition-colors cursor-pointer"
+              className="w-full rounded-xl border border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 py-3.5 px-4 lg:p-4 flex items-center lg:flex-col justify-center gap-3 lg:gap-1.5 text-left lg:text-center transition-colors cursor-pointer"
             >
-              <Upload className="w-12 h-12 lg:w-5 lg:h-5 text-sky-400" />
-              <span className="text-xl lg:text-xs font-semibold lg:font-medium text-slate-100">
-                {pendingFile ? pendingFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
-              </span>
-              <span className="text-base lg:text-[10.5px] text-slate-300 lg:text-slate-400">
-                {pendingFile
-                  ? `${(pendingFile.size / 1024).toFixed(0)} KB ready to upload`
-                  : 'Click to browse orbiter raster'}
-              </span>
+              <Upload className="w-6 h-6 lg:w-5 lg:h-5 text-sky-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-base lg:text-xs font-semibold lg:font-medium text-slate-100 truncate">
+                  {pendingFile ? pendingFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
+                </div>
+                <div className="text-xs lg:text-[10.5px] text-slate-400">
+                  {pendingFile
+                    ? `${(pendingFile.size / 1024).toFixed(0)} KB ready to upload`
+                    : 'Click to browse orbiter raster'}
+                </div>
+              </div>
             </button>
 
             {onOpenCamera && (
@@ -600,27 +602,27 @@ export function TacticalDrawer({
               </button>
             )}
 
-            <div className="flex items-center justify-between text-sm sm:text-base lg:text-[10.5px] font-mono text-slate-200 lg:text-slate-300">
+            <div className="grid grid-cols-3 gap-2 lg:flex lg:items-center lg:justify-between text-sm lg:text-[10.5px] font-mono text-slate-200 lg:text-slate-300">
               <button
                 type="button"
                 onClick={() => manifestInputRef.current?.click()}
-                className="inline-flex items-center gap-2 lg:gap-1 py-2 lg:py-0 hover:text-white cursor-pointer"
+                className="inline-flex items-center justify-center lg:justify-start gap-1.5 lg:gap-1 py-3 px-2 rounded-xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
               >
-                <FileJson className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400" />
-                <span>{pendingManifest ? pendingManifest.name : 'Attach JSON'}</span>
+                <FileJson className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400 shrink-0" />
+                <span className="truncate">{pendingManifest ? pendingManifest.name : 'Attach JSON'}</span>
               </button>
               <button
                 type="button"
                 onClick={onDownloadSampleManifest}
-                className="inline-flex items-center gap-2 lg:gap-1 py-2 lg:py-0 hover:text-white cursor-pointer"
+                className="inline-flex items-center justify-center lg:justify-start gap-1.5 lg:gap-1 py-3 px-2 rounded-xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
               >
-                <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
-                <span>Sample JSON</span>
+                <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
+                <span className="truncate">Sample JSON</span>
               </button>
               <button
                 type="button"
                 onClick={onToggleGsdOverride}
-                className="py-2 lg:py-0 hover:text-white cursor-pointer"
+                className="inline-flex items-center justify-center lg:justify-start py-3 px-2 rounded-xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer"
               >
                 + GSD
               </button>
