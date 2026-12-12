@@ -1,14 +1,12 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   Camera,
   CheckCircle2,
-  ChevronRight,
   Columns2,
   Download,
   FileJson,
-  Globe,
   Layers,
   Loader2,
   MapPin,
@@ -135,11 +133,11 @@ interface TacticalDrawerProps {
   selectedFeature: SelectedMapFeature;
   onSelectFeature: (feature: SelectedMapFeature) => void;
   onHoverDetection: (id: string | null) => void;
+  pulseKey?: number;
 }
 
 export function TacticalDrawer({
   hudTab,
-  onChangeHudTab,
   inspectorSubTab,
   onChangeInspectorSubTab,
   onCollapse,
@@ -214,21 +212,48 @@ export function TacticalDrawer({
   selectedFeature,
   onSelectFeature,
   onHoverDetection,
+  pulseKey = 0,
 }: TacticalDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
+  const [pulsing, setPulsing] = useState(false);
+
+  useEffect(() => {
+    if (pulseKey <= 0) return;
+    setPulsing(true);
+    const id = window.setTimeout(() => setPulsing(false), 780);
+    return () => window.clearTimeout(id);
+  }, [pulseKey]);
+
+  const hudSectionLabel =
+    hudTab === 'overview'
+      ? 'Overview'
+      : hudTab === 'input'
+        ? 'Input Scene'
+        : hudTab === 'thresholds'
+          ? 'Thresholds'
+          : 'Inspector';
 
   return (
-    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 min-h-[58dvh] lg:min-h-0 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:left-3 lg:bottom-4 z-30 lg:w-[460px] bg-[#111e35]/96 backdrop-blur-md border border-slate-700/75 rounded-2xl lg:rounded-xl shadow-2xl flex flex-col overflow-hidden">
-      {/* Panel Header */}
-      <div className="px-4 py-4 lg:px-3.5 lg:py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#0d1628]/70">
-        <div className="flex items-center gap-3.5 lg:gap-2.5 min-w-0">
-          <div className="w-11 h-11 lg:w-7 lg:h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-sky-400/50 shrink-0" />
+    <aside
+      className={`w-[min(94vw,48rem)] max-w-3xl max-h-[calc(100dvh-7.5rem)] bg-[#0d111a]/95 backdrop-blur-xl border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.8)] flex flex-col overflow-hidden ${
+        pulsing ? 'ms-drawer-pulse' : ''
+      }`}
+    >
+      {/* Floating Dropdown Panel Header */}
+      <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-3 bg-[#090d15]/80 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-[#2b8cff]/50 shrink-0" />
           <div className="min-w-0">
-            <div className="text-lg lg:text-xs font-semibold text-slate-100 truncate">{sceneTitle}</div>
-            <div className="flex items-center gap-2 lg:gap-1.5 mt-0.5 font-mono text-xs lg:text-[9px]">
-              <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-slate-800 text-slate-200 lg:text-slate-300">LRO NAC</span>
-              <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 uppercase">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-white truncate">{sceneTitle}</span>
+              <span className="px-1.5 py-0.5 rounded bg-[#2b8cff]/15 border border-[#2b8cff]/40 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#7db8ff]">
+                {hudSectionLabel}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 mt-0.5 font-mono text-[9px]">
+              <span className="px-1.5 py-0.2 rounded bg-white/5 text-slate-300">LRO NAC</span>
+              <span className="px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-400/30 text-sky-300 uppercase">
                 {selectedProfile}
               </span>
             </div>
@@ -237,10 +262,10 @@ export function TacticalDrawer({
         <button
           type="button"
           onClick={onCollapse}
-          className="font-mono text-sm lg:text-[10px] font-semibold lg:font-normal text-slate-200 lg:text-slate-400 hover:text-white inline-flex items-center gap-1.5 lg:gap-1 px-3 py-2 lg:p-0 rounded-xl hover:bg-white/10 lg:hover:bg-transparent cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 hover:border-white/25 px-2.5 py-1 font-mono text-[10px] text-slate-300 hover:text-white cursor-pointer shrink-0 transition-colors"
         >
-          <span>HIDE</span>
-          <ChevronRight className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
+          <span>CLOSE</span>
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
@@ -249,7 +274,7 @@ export function TacticalDrawer({
         <div
           role="status"
           aria-live="polite"
-          className={`px-3.5 py-2 border-b font-mono text-[10px] flex flex-col gap-1 ${
+          className={`px-4 py-2 border-b font-mono text-[10px] flex flex-col gap-1 shrink-0 ${
             autonomousFailsafe.severity === 'critical'
               ? 'bg-rose-950/90 border-[#d83933] text-rose-100'
               : autonomousFailsafe.severity === 'divert'
@@ -295,50 +320,8 @@ export function TacticalDrawer({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <nav
-          aria-label="Workbench navigation"
-          className="shrink-0 border-b border-slate-800/90 bg-[#070b18]/70 lg:flex lg:w-[148px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
-        >
-          <section className="border-b border-slate-800/80 p-2">
-            <div className="mb-1.5 hidden px-1 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500 lg:block">
-              Workspace
-            </div>
-            <div
-              role="group"
-              aria-label="Workspace sections"
-              className="grid grid-cols-2 gap-1.5 font-mono text-xs lg:grid-cols-1 lg:gap-1 lg:text-[10px]"
-            >
-              {(
-                [
-                  { id: 'input', label: 'Input scene', icon: Upload },
-                  { id: 'overview', label: 'Overview', icon: Globe },
-                  { id: 'thresholds', label: 'Thresholds', icon: Activity },
-                  { id: 'inspector', label: 'Inspector', icon: Layers },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={hudTab === tab.id}
-                  onClick={() => onChangeHudTab(tab.id)}
-                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer lg:min-h-[54px] lg:flex-col lg:items-start lg:justify-center lg:gap-1.5 ${
-                    hudTab === tab.id
-                      ? 'border-sky-400/45 bg-sky-500/12 text-sky-200 font-semibold'
-                      : 'border-slate-800/80 bg-[#111e35]/60 text-slate-300 hover:border-slate-600 hover:text-white'
-                  }`}
-                >
-                  <tab.icon className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
-                  <span>{tab.label}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-        </nav>
-
       {/* Tab Content */}
-      <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 lg:p-3 flex flex-col gap-4 lg:gap-2.5 text-base lg:text-xs select-text">
+      <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 flex flex-col gap-4 lg:gap-3 text-sm lg:text-xs select-text">
         {/* OVERVIEW TAB */}
         {hudTab === 'overview' && (
           <>
@@ -983,7 +966,6 @@ export function TacticalDrawer({
             )}
           </div>
         )}
-      </div>
       </div>
     </aside>
   );

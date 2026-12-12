@@ -1,8 +1,4 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  Crosshair,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair } from 'lucide-react';
 import type { ImageMetadata } from '../types/contracts';
 
 export type WorkbenchViewMode = '3d_orbit' | '3d_surface' | '2d_map' | 'rover_monitor';
@@ -28,7 +24,7 @@ interface TelemetrySceneBarProps {
 }
 
 /**
- * Displays active scene telemetry, previous/next scene cycling, and the 3D/2D view-mode switcher.
+ * Compact scene telemetry pill showing active lunar scene, coordinates, GSD, and cycling controls.
  */
 export function TelemetrySceneBar({
   sceneTitle,
@@ -39,98 +35,90 @@ export function TelemetrySceneBar({
   onCycleScene,
   onSelectViewMode,
   variant,
+  showModeTabs = false,
 }: TelemetrySceneBarProps) {
   const isMobile = variant === 'mobile';
-  const subtitle = selectedImage
-    ? `${selectedImage.width_px}×${selectedImage.height_px} px · ${gsdDisplay} m/px NAC`
-    : coordsLabel;
+  const summaryText = selectedImage
+    ? `${sceneTitle} · ${selectedImage.width_px}×${selectedImage.height_px} px · ${gsdDisplay} m/px NAC`
+    : `${sceneTitle} · ${coordsLabel}`;
 
-  return (
-    <div
-      className={
-        isMobile
-          ? 'bg-[#0c1424]/92 backdrop-blur-md rounded-2xl px-4 py-3.5 border border-slate-700/70 flex flex-col gap-3 w-full shadow-lg'
-          : 'bg-[#0c1424]/92 backdrop-blur-md rounded-xl px-3 py-1.5 border border-slate-700/70 flex items-center gap-3 shadow-lg'
-      }
-    >
-      <div className={`flex items-center justify-between ${isMobile ? 'gap-3' : 'gap-2'} min-w-0`}>
-        <div
-          className={`flex items-center min-w-0 ${
-            isMobile ? 'gap-3' : 'gap-2 pr-2 border-r border-slate-700/70'
-          }`}
-        >
-          <span className="w-12 h-12 lg:w-6 lg:h-6 rounded-xl lg:rounded-lg border border-sky-400/40 bg-sky-500/15 flex items-center justify-center shrink-0">
-            <Crosshair className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-sky-400" />
-          </span>
-          <div className="leading-tight min-w-0 flex-1">
-            <div className="flex items-center gap-2 lg:gap-1.5 text-base sm:text-lg lg:text-xs font-semibold text-slate-100 min-w-0">
-              <span
-                className={`truncate ${isMobile ? 'flex-1 min-w-0' : 'max-w-[160px]'}`}
-              >
-                {sceneTitle}
-              </span>
-              <span className="font-mono text-xs lg:text-[9px] px-2 lg:px-1.5 py-0.5 rounded-md lg:rounded bg-slate-800 text-slate-200 lg:text-slate-300 shrink-0">
-                LRO NAC
-              </span>
-              <span className="font-mono text-xs lg:text-[9px] px-2 lg:px-1.5 py-0.5 rounded-md lg:rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                LOCKED
-              </span>
-            </div>
-            <div className="font-mono text-xs sm:text-sm lg:text-[10px] text-slate-400 tabular-nums truncate mt-0.5 lg:mt-0">
-              {subtitle}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 lg:gap-1 shrink-0">
+  if (!isMobile) {
+    return (
+      <div className="bg-[#0d111a]/90 backdrop-blur-md rounded-full px-3.5 py-1 border border-white/15 inline-flex items-center gap-2.5 shadow-lg max-w-full">
+        <Crosshair className="w-3.5 h-3.5 text-[#2b8cff] shrink-0" />
+        <span className="font-mono text-[11px] text-slate-200 tabular-nums truncate max-w-[460px]">
+          {summaryText}
+        </span>
+        <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+          LOCKED
+        </span>
+        <div className="flex items-center gap-1 pl-1 border-l border-white/10 shrink-0">
           <button
             type="button"
             onClick={() => onCycleScene(-1)}
-            className="p-3 lg:p-1 rounded-xl lg:rounded-lg border border-slate-700/80 hover:border-sky-400/60 text-slate-200 lg:text-slate-300 cursor-pointer"
+            className="p-0.5 rounded-full hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
             title="Previous scene ([)"
             aria-label="Previous scene"
           >
-            <ChevronLeft className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
+            <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => onCycleScene(1)}
-            className="p-3 lg:p-1 rounded-xl lg:rounded-lg border border-slate-700/80 hover:border-sky-400/60 text-slate-200 lg:text-slate-300 cursor-pointer"
+            className="p-0.5 rounded-full hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
             title="Next scene (])"
             aria-label="Next scene"
           >
-            <ChevronRight className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
+        {showModeTabs && (
+          <div className="hidden xl:flex items-center gap-1 pl-2 border-l border-white/10 font-mono text-[10px]">
+            {VIEW_MODE_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelectViewMode(tab.id)}
+                className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+                  viewMode === tab.id
+                    ? 'bg-[#2b8cff]/20 text-[#7db8ff] border border-[#2b8cff]/50 font-semibold'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+    );
+  }
 
-      <div
-        className={`rounded-xl lg:rounded-lg bg-[#070d19]/85 lg:bg-[#070d19]/80 border border-slate-800 p-1.5 lg:p-0.5 text-sm sm:text-base lg:font-mono lg:text-[10.5px] font-medium ${
-          isMobile ? 'grid grid-cols-4 gap-1.5 w-full' : 'inline-flex shrink-0'
-        }`}
-      >
-        {VIEW_MODE_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onSelectViewMode(tab.id)}
-            className={`px-2.5 py-3 lg:px-2.5 lg:py-1 rounded-lg lg:rounded-md transition-colors cursor-pointer text-center truncate ${
-              viewMode === tab.id
-                ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50 font-semibold'
-                : 'text-slate-300 lg:text-slate-400 hover:text-white lg:hover:text-slate-200 border border-transparent'
-            }`}
-          >
-            {isMobile
-              ? tab.id === '3d_orbit'
-                ? 'Orbit'
-                : tab.id === '3d_surface'
-                  ? '3D'
-                  : tab.id === '2d_map'
-                    ? '2D Map'
-                    : 'Rover'
-              : tab.label}
-          </button>
-        ))}
+  return (
+    <div className="bg-[#0d111a]/92 backdrop-blur-md rounded-xl px-3 py-2 border border-white/15 flex items-center justify-between gap-2 w-full shadow-lg">
+      <div className="flex items-center gap-2 min-w-0">
+        <Crosshair className="w-4 h-4 text-[#2b8cff] shrink-0" />
+        <span className="font-mono text-[11px] text-slate-200 tabular-nums truncate">
+          {summaryText}
+        </span>
+      </div>
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => onCycleScene(-1)}
+          className="p-1.5 rounded-lg border border-white/15 text-slate-200 cursor-pointer"
+          aria-label="Previous scene"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onCycleScene(1)}
+          className="p-1.5 rounded-lg border border-white/15 text-slate-200 cursor-pointer"
+          aria-label="Next scene"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );
