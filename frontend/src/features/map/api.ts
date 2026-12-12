@@ -4,6 +4,8 @@ import type {
   LandingAdvisoryPayload,
   ThresholdRecalcPayload,
   ThresholdRecalcResponse,
+  ThresholdRecommendPayload,
+  ThresholdRecommendResponse,
 } from './types';
 
 /**
@@ -82,6 +84,28 @@ export async function requestLandingAdvice(
   }
   return requestWithPrefixFallback<LandingAdvice>(
     `/jobs/${encodeURIComponent(jobId)}/landing-advice`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(jsonBody),
+      signal,
+    },
+    apiBase,
+  );
+}
+
+export async function recommendVehicleThresholds(
+  payload: ThresholdRecommendPayload,
+  apiBase?: string,
+  signal?: AbortSignal,
+): Promise<ThresholdRecommendResponse> {
+  const { gemini_api_key, ...jsonBody } = payload;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (gemini_api_key && gemini_api_key.trim()) {
+    headers['X-Gemini-Api-Key'] = gemini_api_key.trim();
+  }
+  return requestWithPrefixFallback<ThresholdRecommendResponse>(
+    '/thresholds/recommend',
     {
       method: 'POST',
       headers,

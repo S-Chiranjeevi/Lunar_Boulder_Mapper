@@ -34,6 +34,7 @@ import {
   uploadImage,
 } from './api/client';
 import { ApiConfigModal } from './components/ApiConfigModal';
+import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { CoverHeroPage } from './components/CoverHeroPage';
 import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/TacticalDrawer';
 import {
@@ -197,6 +198,7 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [geminiStatus, setGeminiStatus] = useState<GeminiStatus | null>(null);
@@ -1587,6 +1589,17 @@ export function App() {
         onClose={() => setApiModalOpen(false)}
         onConnected={() => void refreshWorkspace()}
       />
+
+      <CameraCaptureModal
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => {
+          setPendingFile(file);
+          setUploadError(null);
+        }}
+      />
+
+      <PwaInstallPrompt />
     </div>
   );
 }

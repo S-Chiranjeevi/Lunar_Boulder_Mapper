@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bot, CheckCircle2, Loader2, RefreshCw, Send, Sparkles } from 'lucide-react';
 import {
   ILLUSTRATIVE_PROFILES,
   type ThresholdConfig,
   type ThresholdProfile,
 } from '../../app/types/contracts';
-import type { ThresholdRecalcPayload } from './types';
+import { recommendVehicleThresholds } from './api';
+import type {
+  ThresholdChatTurn,
+  ThresholdRecalcPayload,
+  ThresholdRecommendResponse,
+} from './types';
 
 interface ThresholdControlsPanelProps {
   activeProfile: ThresholdProfile;
@@ -18,6 +23,20 @@ interface ThresholdControlsPanelProps {
   onConfidenceCutoffChange?: (value: number) => void;
   onApply: (payload: ThresholdRecalcPayload) => void;
 }
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  recommendation?: ThresholdRecommendResponse;
+}
+
+const VEHICLE_QUICK_PROMPTS = [
+  'Chandrayaan-3 Vikram Lander',
+  'Pragyan Rover',
+  'Apollo 11 Lunar Module',
+  'Starship HLS',
+];
 
 export function ThresholdControlsPanel({
   activeProfile,
@@ -43,6 +62,93 @@ export function ThresholdControlsPanel({
     (seed as { min_valid_coverage?: number }).min_valid_coverage ?? seed.min_cell_coverage ?? 0.8,
   );
   const [localConf, setLocalConf] = useState<number>(confidenceCutoff);
+
+  // Gemini vehicle threshold advisor chatbot state
+  const [chatInput, setChatInput] = useState('');
+  const [isAskingBot, setIsAskingBot] = useState(false);
+  const [botError, setBotError] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'welcome',
+      role: 'assistant',
+      content:
+        'Enter any lunar lander or rover model (e.g. Vikram Lander, Pragyan Rover, Odysseus, VIPER) to get AI-estimated safe/unsafe boulder size, density, and confidence thresholds.',
+    },
+  ]);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages, isAskingBot]);
+
+  function applyRecommendationToSliders(rec: ThresholdRecommendResponse, recalcImmediately = false) {
+    const t = rec.recommended_thresholds;
+    const nextProfile: ThresholdProfile = 'custom';
+    setProfile(nextProfile);
+    setCellSizeM(t.cell_size_m);
+    setCautionSizeM(t.caution_boulder_size_m);
+    setUnsafeSizeM(t.unsafe_boulder_size_m);
+    setMaxDensityPer100m2(rec.max_density_per_100m2);
+    setMinCoverage(t.min_valid_coverage);
+    setLocalConf(t.min_detection_confidence);
+    onConfidenceCutoffChange?.(t.min_detection_confidence);
+
+    if (recalcImmediately && !disabled) {
+      onApply({
+        threshold_profile: nextProfile,
+        thresholds: {
+          cell_size_m: t.cell_size_m,
+          caution_boulder_size_m: t.caution_boulder_size_m,
+          unsafe_boulder_size_m: t.unsafe_boulder_size_m,
+          caution_boulder_count: t.caution_boulder_count,
+          unsafe_boulder_count: t.unsafe_boulder_count,
+          min_valid_coverage: t.min_valid_coverage,
+          min_detection_confidence: t.min_detection_confidence,
+        },
+      });
+    }
+  }
+
+  async function handleAskVehicleBot(rawQuery: string) {
+    const trimmed = rawQuery.trim();
+    if (!trimmed || isAskingBot) return;
+
+    const userMsg: ChatMessage = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      content: trimmed,
+    };
+    const historyTurns: ThresholdChatTurn[] = messages
+      .filter((m) => m.id !== 'welcome')
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, userMsg]);
+    setChatInput('');
+    setBotError(null);
+    setIsAskingBot(true);
+
+    try {
+      const response = await recommendVehicleThresholds({
+        vehicle_query: trimmed,
+        history: historyTurns,
+      });
+      const assistantMsg: ChatMessage = {
+        id: `a_${Date.now()}`,
+        role: 'assistant',
+        content: response.assistant_reply,
+        recommendation: response,
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+      applyRecommendationToSliders(response, false);
+    } catch (err) {
+      setBotError(
+        err instanceof Error ? err.message : 'Unable to reach Gemini Vehicle Threshold Advisor.',
+      );
+    } finally {
+      setIsAskingBot(false);
+    }
+  }
 
   useEffect(() => {
     setLocalConf(confidenceCutoff);
@@ -109,7 +215,8 @@ export function ThresholdControlsPanel({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3 text-xs">
+    <div className="flex flex-col gap-3.5 text-xs">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-[10.5px] tracking-wider text-sky-300 uppercase">
           LIVE THRESHOLD SLIDERS
@@ -237,6 +344,139 @@ export function ThresholdControlsPanel({
           <span>RiskGrid recalculated from stored detections.</span>
         </p>
       )}
-    </form>
+      </form>
+
+      {/* Gemini Vehicle Threshold Chatbot */}
+      <div className="ms-well p-3 border-slate-700/75 rounded-lg flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+            <span className="font-mono text-[10.5px] tracking-wider text-sky-300 uppercase">
+              GEMINI VEHICLE ADVISOR
+            </span>
+          </div>
+          <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-400/30 text-sky-300">
+            CHATBOT
+          </span>
+        </div>
+
+        {/* Quick presets */}
+        <div className="flex flex-wrap gap-1.5">
+          {VEHICLE_QUICK_PROMPTS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={isAskingBot}
+              onClick={() => void handleAskVehicleBot(preset)}
+              className="px-2 py-1 rounded border border-slate-700/80 bg-[#0b1322] hover:border-sky-400/60 hover:text-sky-200 text-[10.5px] text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+
+        {/* Conversation thread */}
+        <div className="max-h-56 overflow-y-auto flex flex-col gap-2 pr-1">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`rounded-lg px-2.5 py-2 text-[11px] leading-relaxed ${
+                msg.role === 'user'
+                  ? 'bg-sky-500/15 border border-sky-400/30 text-sky-100 self-end max-w-[90%]'
+                  : 'bg-[#08101e] border border-slate-700/70 text-slate-200'
+              }`}
+            >
+              <div className="flex items-start gap-1.5">
+                {msg.role === 'assistant' && (
+                  <Bot className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <p>{msg.content}</p>
+                  {msg.recommendation && (
+                    <div className="mt-2 pt-2 border-t border-slate-700/70 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                        <span className="text-sky-300 font-semibold truncate">
+                          {msg.recommendation.vehicle_name}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 uppercase shrink-0">
+                          {msg.recommendation.vehicle_type} · {msg.recommendation.ground_clearance_m.toFixed(2)}m CLR
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1 text-[10.5px] font-mono">
+                        <div className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                          Safe ≤ {msg.recommendation.recommended_thresholds.caution_boulder_size_m.toFixed(2)} m
+                        </div>
+                        <div className="px-2 py-1 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
+                          Unsafe ≥ {msg.recommendation.recommended_thresholds.unsafe_boulder_size_m.toFixed(2)} m
+                        </div>
+                        <div className="px-2 py-1 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">
+                          Density ≤ {msg.recommendation.max_density_per_100m2.toFixed(1)}/100m²
+                        </div>
+                        <div className="px-2 py-1 rounded bg-sky-500/10 border border-sky-500/25 text-sky-300">
+                          Conf ≥ {Math.round(msg.recommendation.recommended_thresholds.min_detection_confidence * 100)}%
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={disabled || isUpdating}
+                        onClick={() => applyRecommendationToSliders(msg.recommendation!, true)}
+                        className="mt-0.5 w-full py-1.5 px-2 rounded border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 font-semibold text-[10.5px] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        {disabled
+                          ? 'Loaded in Sliders (Run Scan First to Recalculate)'
+                          : 'Apply Preset & Recalculate RiskGrid'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {isAskingBot && (
+            <div className="rounded-lg px-2.5 py-2 text-[11px] bg-[#08101e] border border-slate-700/70 text-slate-300 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+              <span>Querying Gemini for vehicle clearance &amp; hazard thresholds…</span>
+            </div>
+          )}
+          <div ref={chatEndRef} />
+        </div>
+
+        {botError && (
+          <p
+            role="alert"
+            className="text-[11px] text-rose-200 bg-rose-950/40 border border-rose-500/40 rounded px-2.5 py-1.5"
+          >
+            {botError}
+          </p>
+        )}
+
+        {/* Chat prompt input */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleAskVehicleBot(chatInput);
+          }}
+          className="flex items-center gap-1.5"
+        >
+          <input
+            type="text"
+            value={chatInput}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder="Enter rover or lander model…"
+            disabled={isAskingBot}
+            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-[#060c17] border border-slate-700/80 text-slate-100 placeholder:text-slate-500 text-[11.5px] focus:outline-none focus:border-sky-400"
+          />
+          <button
+            type="submit"
+            disabled={isAskingBot || !chatInput.trim()}
+            aria-label="Ask Gemini Vehicle Advisor"
+            className="px-2.5 py-1.5 rounded-md bg-sky-500/20 border border-sky-400/50 hover:bg-sky-500/30 text-sky-200 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+        </form>
+      </div>
+    </div>
   );
 }

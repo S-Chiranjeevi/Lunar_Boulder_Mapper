@@ -89,6 +89,22 @@ class ThresholdUpdateRequest(BaseModel):
     thresholds: ThresholdOverrides | None = None
 
 
+class ChatTurn(BaseModel):
+    """Single message turn in the Gemini vehicle threshold chatbot."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class ThresholdRecommendRequest(BaseModel):
+    """Payload asking Gemini to suggest RiskGrid thresholds for a lander or rover model."""
+
+    vehicle_query: str = Field(min_length=1, max_length=500)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
+    gemini_model: str | None = None
+    gemini_api_key: str | None = None
+
+
 def resolve_threshold_config(
     profile: str,
     overrides: ThresholdOverrides | Mapping[str, Any] | None = None,
