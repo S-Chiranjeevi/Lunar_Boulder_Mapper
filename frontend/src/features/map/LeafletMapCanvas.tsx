@@ -550,7 +550,7 @@ export function LeafletMapCanvas({
         toolMode !== 'select' || isTraverseActive ? 'ms-map-crosshair' : ''
       }`}
     >
-      <div ref={mapStageRef} className="relative flex-1 min-h-[480px] w-full">
+      <div ref={mapStageRef} className="relative flex-1 min-h-[260px] lg:min-h-[480px] w-full">
         <style>{`
           .ms-nac-map .leaflet-image-layer { filter: ${imageFilterCss}; }
           .ms-map-crosshair .leaflet-container { cursor: crosshair !important; }
