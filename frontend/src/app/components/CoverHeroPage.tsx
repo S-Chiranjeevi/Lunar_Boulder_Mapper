@@ -126,9 +126,9 @@ export function CoverHeroPage({
       {/* Navbar */}
       <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 lg:px-12 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
         {/* Logo (Left) */}
-        <div className="flex items-center gap-3 text-white font-bold text-lg tracking-tight min-w-0">
-          <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
-            <InfinityIcon strokeWidth={1.8} className="w-5 h-5 text-sky-300" />
+        <div className="flex items-center gap-3 text-white font-bold text-2xl sm:text-3xl tracking-tight min-w-0">
+          <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center shrink-0">
+            <InfinityIcon strokeWidth={2} className="w-6 h-6 text-sky-300" />
           </span>
           <span className="truncate">MoonSafe</span>
         </div>
@@ -317,55 +317,59 @@ export function CoverHeroPage({
         </div>
       )}
 
-      {/* Hero Frontline (Left-oriented on desktop like BeatAhead, bottom-anchored on mobile) */}
-      <section className="absolute bottom-0 lg:bottom-auto lg:top-1/2 lg:-translate-y-[54%] left-0 right-0 lg:right-auto z-20 px-5 sm:px-8 lg:px-12 pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-0 max-w-xl">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-200 text-xs font-medium mb-4">
-          <Radar size={14} className="text-sky-400 shrink-0" />
-          <span>LRO NAC · Joint ML + Gemini Screening</span>
-        </div>
+      {/* Hero Frontline (Centered cleanly over the animated Moon + Hand) */}
+      <section className="absolute inset-0 z-20 flex flex-col items-center justify-center text-center px-5 sm:px-8 lg:px-12 pb-10 lg:pb-16 pointer-events-none">
+        <div className="max-w-2xl w-full flex flex-col items-center pointer-events-auto">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#070d19]/65 backdrop-blur-md border border-sky-400/35 text-sky-200 text-xs sm:text-sm font-medium mb-5">
+            <Radar size={16} className="text-sky-400 shrink-0" />
+            <span>LRO NAC · Joint ML + Gemini Screening</span>
+          </div>
 
-        <h1 className="text-white text-3xl sm:text-5xl lg:text-[3.35rem] font-bold leading-[1.07] tracking-[-0.03em] mb-4 break-words">
-          Mapping Safe{' '}
-          <span className="text-sky-400">Lunar Touchdowns.</span>
-        </h1>
+          <h1 className="text-white text-4xl sm:text-5xl lg:text-[3.75rem] font-bold leading-[1.08] tracking-[-0.03em] mb-4 drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)] break-words">
+            Mapping Safe{' '}
+            <span className="text-sky-400">Lunar Touchdowns.</span>
+          </h1>
 
-        <p className="text-slate-200/90 text-sm sm:text-[15.5px] leading-relaxed mb-6 max-w-md break-words">
-          MoonSafe fuses YOLOv8n boulder detections with Gemini Vision terrain inspection into a
-          unified hazard map built to flag landing risks before touchdown.
-        </p>
+          <p className="text-slate-100/95 text-[15px] sm:text-lg leading-relaxed mb-7 max-w-lg drop-shadow-[0_2px_12px_rgba(0,0,0,0.75)] break-words">
+            MoonSafe fuses YOLOv8n boulder detections with Gemini Vision terrain inspection into a
+            unified hazard map built to flag landing risks before touchdown.
+          </p>
 
-        <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5 lg:gap-3">
-          <button
-            type="button"
-            onClick={onOpenMap}
-            className="col-span-2 lg:col-span-1 bg-white text-slate-950 text-sm sm:text-[15px] font-semibold px-6 py-3 rounded-xl hover:bg-white/90 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
-          >
-            <span>Open Hazard Mapper</span>
-            <ArrowRight size={17} />
-          </button>
-          {onOpenRover && (
+          <div className="w-full sm:w-auto flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3">
             <button
               type="button"
-              onClick={onOpenRover}
-              className="liquid-glass text-sky-200 border border-sky-400/40 text-sm font-medium px-4 lg:px-5 py-3 rounded-xl hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+              onClick={onOpenMap}
+              className="bg-white text-slate-950 text-base font-semibold px-7 py-3.5 rounded-xl hover:bg-white/90 transition-colors cursor-pointer inline-flex items-center justify-center gap-2 shadow-lg"
             >
-              <Compass className="w-[18px] h-[18px] text-sky-300 shrink-0" />
-              <span className="truncate">Rover Guard</span>
+              <span>Open Hazard Mapper</span>
+              <ArrowRight size={18} />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setDiscoverOpen(true)}
-            className="liquid-glass text-white text-sm font-medium px-4 lg:px-5 py-3 rounded-xl hover:bg-white/10 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
-          >
-            <Sparkles size={16} className="text-sky-300 shrink-0" />
-            <span>How It Works</span>
-          </button>
-        </div>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2.5 sm:gap-3">
+              {onOpenRover && (
+                <button
+                  type="button"
+                  onClick={onOpenRover}
+                  className="liquid-glass bg-[#070d19]/50 text-sky-200 border border-sky-400/40 text-sm sm:text-base font-medium px-4 sm:px-6 py-3.5 rounded-xl hover:bg-sky-500/20 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  <Compass className="w-[18px] h-[18px] text-sky-300 shrink-0" />
+                  <span className="truncate">Rover Guard</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDiscoverOpen(true)}
+                className="liquid-glass bg-[#070d19]/50 text-white text-sm sm:text-base font-medium px-4 sm:px-6 py-3.5 rounded-xl hover:bg-white/15 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <Sparkles size={17} className="text-sky-300 shrink-0" />
+                <span>How It Works</span>
+              </button>
+            </div>
+          </div>
 
-        <p className="text-[11px] text-slate-400/85 mt-3.5">
-          Research prototype hazard screening system — not flight-certified landing guidance.
-        </p>
+          <p className="text-xs text-slate-300/85 mt-4 drop-shadow">
+            Research prototype hazard screening system — not flight-certified landing guidance.
+          </p>
+        </div>
       </section>
 
       {/* Bottom 4-Card Feature Strip (Desktop, inspired by BeatAhead) */}
