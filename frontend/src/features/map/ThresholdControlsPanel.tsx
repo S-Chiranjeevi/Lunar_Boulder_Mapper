@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, CheckCircle2, Loader2, RefreshCw, Send, Sparkles } from 'lucide-react';
+import { Bot, CheckCircle2, KeyRound, Loader2, RefreshCw, Send, Sparkles } from 'lucide-react';
 import {
   ILLUSTRATIVE_PROFILES,
   type ThresholdConfig,
@@ -38,6 +38,134 @@ const VEHICLE_QUICK_PROMPTS = [
   'Starship HLS',
 ];
 
+const OFFLINE_REFERENCE_PRESETS: Array<{
+  keywords: string[];
+  preset: Omit<ThresholdRecommendResponse, 'gemini_model'>;
+}> = [
+  {
+    keywords: ['pragyan'],
+    preset: {
+      screening_only: true,
+      validated: false,
+      vehicle_name: 'Pragyan Rover (Chandrayaan-3)',
+      vehicle_type: 'rover',
+      ground_clearance_m: 0.12,
+      max_density_per_100m2: 4.0,
+      assistant_reply:
+        'Offline reference preset (Gemini quota reached): Pragyan is a 26 kg, 6-wheel rover with ~0.12 m ground clearance; capping safe boulders at 0.25 m and unsafe at 0.50 m avoids high-centering (unvalidated estimate).',
+      recommended_thresholds: {
+        cell_size_m: 5.0,
+        caution_boulder_size_m: 0.25,
+        unsafe_boulder_size_m: 0.5,
+        caution_boulder_count: 1,
+        unsafe_boulder_count: 1,
+        min_valid_coverage: 0.8,
+        min_detection_confidence: 0.35,
+      },
+    },
+  },
+  {
+    keywords: ['vikram', 'chandrayaan'],
+    preset: {
+      screening_only: true,
+      validated: false,
+      vehicle_name: 'Chandrayaan-3 Vikram Lander',
+      vehicle_type: 'lander',
+      ground_clearance_m: 0.5,
+      max_density_per_100m2: 3.0,
+      assistant_reply:
+        'Offline reference preset (Gemini quota reached): Vikram has 4 landing legs with ~0.50 m belly clearance; boulders ≥ 0.80 m pose leg/nozzle tilt risks (unvalidated estimate).',
+      recommended_thresholds: {
+        cell_size_m: 10.0,
+        caution_boulder_size_m: 0.4,
+        unsafe_boulder_size_m: 0.8,
+        caution_boulder_count: 2,
+        unsafe_boulder_count: 3,
+        min_valid_coverage: 0.8,
+        min_detection_confidence: 0.35,
+      },
+    },
+  },
+  {
+    keywords: ['apollo', 'lunar module', 'lm'],
+    preset: {
+      screening_only: true,
+      validated: false,
+      vehicle_name: 'Apollo 11 Lunar Module (Eagle)',
+      vehicle_type: 'lander',
+      ground_clearance_m: 0.65,
+      max_density_per_100m2: 2.5,
+      assistant_reply:
+        'Offline reference preset (Gemini quota reached): Apollo LM engine skirt clearance is ~0.65 m; keeping safe boulders ≤ 0.50 m and unsafe ≥ 1.00 m limits descent engine/pad strike hazards (unvalidated estimate).',
+      recommended_thresholds: {
+        cell_size_m: 10.0,
+        caution_boulder_size_m: 0.5,
+        unsafe_boulder_size_m: 1.0,
+        caution_boulder_count: 1,
+        unsafe_boulder_count: 3,
+        min_valid_coverage: 0.8,
+        min_detection_confidence: 0.3,
+      },
+    },
+  },
+  {
+    keywords: ['starship', 'hls'],
+    preset: {
+      screening_only: true,
+      validated: false,
+      vehicle_name: 'SpaceX Starship HLS',
+      vehicle_type: 'lander',
+      ground_clearance_m: 1.5,
+      max_density_per_100m2: 2.0,
+      assistant_reply:
+        'Offline reference preset (Gemini quota reached): Starship HLS has wide landing leg span and high mass, tolerating larger scattered rocks but requiring low dense boulder clustering (unvalidated estimate).',
+      recommended_thresholds: {
+        cell_size_m: 10.0,
+        caution_boulder_size_m: 1.2,
+        unsafe_boulder_size_m: 2.2,
+        caution_boulder_count: 1,
+        unsafe_boulder_count: 2,
+        min_valid_coverage: 0.8,
+        min_detection_confidence: 0.3,
+      },
+    },
+  },
+  {
+    keywords: ['sojourner', 'viper', 'rover', 'yutu', 'lunokhod'],
+    preset: {
+      screening_only: true,
+      validated: false,
+      vehicle_name: 'Compact Planetary Rover (Reference)',
+      vehicle_type: 'rover',
+      ground_clearance_m: 0.15,
+      max_density_per_100m2: 4.5,
+      assistant_reply:
+        'Offline reference preset (Gemini quota reached): Small rocker-bogie rovers typically clear ~0.13–0.20 m obstacles cleanly; boulders ≥ 0.50 m require rerouting (unvalidated estimate).',
+      recommended_thresholds: {
+        cell_size_m: 5.0,
+        caution_boulder_size_m: 0.3,
+        unsafe_boulder_size_m: 0.5,
+        caution_boulder_count: 1,
+        unsafe_boulder_count: 1,
+        min_valid_coverage: 0.8,
+        min_detection_confidence: 0.35,
+      },
+    },
+  },
+];
+
+function findOfflinePreset(query: string): ThresholdRecommendResponse | null {
+  const lower = query.toLowerCase();
+  const match = OFFLINE_REFERENCE_PRESETS.find((entry) =>
+    entry.keywords.some((kw) => lower.includes(kw)),
+  );
+  if (!match) return null;
+  return {
+    ...match.preset,
+    gemini_model: 'offline-reference-fallback',
+  };
+}
+
 export function ThresholdControlsPanel({
   activeProfile,
   currentThresholds,
@@ -65,8 +193,12 @@ export function ThresholdControlsPanel({
 
   // Gemini vehicle threshold advisor chatbot state
   const [chatInput, setChatInput] = useState('');
+  const [lastQuery, setLastQuery] = useState<string | null>(null);
   const [isAskingBot, setIsAskingBot] = useState(false);
   const [botError, setBotError] = useState<string | null>(null);
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [byokKey, setByokKey] = useState('');
+  const sessionCacheRef = useRef<Map<string, ThresholdRecommendResponse>>(new Map());
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -113,11 +245,31 @@ export function ThresholdControlsPanel({
     const trimmed = rawQuery.trim();
     if (!trimmed || isAskingBot) return;
 
+    setLastQuery(trimmed);
+    const cacheKey = trimmed.toLowerCase();
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
       content: trimmed,
     };
+    const cached = sessionCacheRef.current.get(cacheKey);
+    if (cached) {
+      setMessages((prev) => [
+        ...prev,
+        userMsg,
+        {
+          id: `a_${Date.now()}`,
+          role: 'assistant',
+          content: cached.assistant_reply,
+          recommendation: cached,
+        },
+      ]);
+      setChatInput('');
+      setBotError(null);
+      applyRecommendationToSliders(cached, false);
+      return;
+    }
+
     const historyTurns: ThresholdChatTurn[] = messages
       .filter((m) => m.id !== 'welcome')
       .slice(-6)
@@ -132,7 +284,9 @@ export function ThresholdControlsPanel({
       const response = await recommendVehicleThresholds({
         vehicle_query: trimmed,
         history: historyTurns,
+        gemini_api_key: byokKey.trim() || undefined,
       });
+      sessionCacheRef.current.set(cacheKey, response);
       const assistantMsg: ChatMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
@@ -142,12 +296,32 @@ export function ThresholdControlsPanel({
       setMessages((prev) => [...prev, assistantMsg]);
       applyRecommendationToSliders(response, false);
     } catch (err) {
-      setBotError(
-        err instanceof Error ? err.message : 'Unable to reach Gemini Vehicle Threshold Advisor.',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Unable to reach Gemini Vehicle Threshold Advisor.';
+      setBotError(msg);
+      if (/429|quota/i.test(msg)) {
+        setShowKeyInput(true);
+      }
     } finally {
       setIsAskingBot(false);
     }
+  }
+
+  function handleUseOfflinePreset() {
+    if (!lastQuery) return;
+    const preset = findOfflinePreset(lastQuery);
+    if (!preset) return;
+    setBotError(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `ref_${Date.now()}`,
+        role: 'assistant',
+        content: preset.assistant_reply,
+        recommendation: preset,
+      },
+    ]);
+    applyRecommendationToSliders(preset, false);
   }
 
   useEffect(() => {
@@ -355,10 +529,39 @@ export function ThresholdControlsPanel({
               GEMINI VEHICLE ADVISOR
             </span>
           </div>
-          <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-400/30 text-sky-300">
-            CHATBOT
-          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowKeyInput((v) => !v)}
+              title="Use custom Gemini API key"
+              className={`p-1 rounded border text-[10px] transition-colors cursor-pointer ${
+                byokKey.trim() || showKeyInput
+                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                  : 'border-slate-700/80 bg-[#0b1322] text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <KeyRound className="w-3 h-3" />
+            </button>
+            <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-400/30 text-sky-300">
+              CHATBOT
+            </span>
+          </div>
         </div>
+
+        {showKeyInput && (
+          <div className="flex flex-col gap-1">
+            <input
+              type="password"
+              value={byokKey}
+              onChange={(e) => setByokKey(e.target.value)}
+              placeholder="Optional backup Gemini API key (AIza...)"
+              className="w-full px-2.5 py-1.5 rounded-md bg-[#060c17] border border-slate-700/80 text-slate-100 placeholder:text-slate-500 text-[11px] font-mono focus:outline-none focus:border-sky-400"
+            />
+            <span className="text-[10px] text-slate-400">
+              Overrides server key when free-tier daily quota (20 req/day) is reached.
+            </span>
+          </div>
+        )}
 
         {/* Quick presets */}
         <div className="flex flex-wrap gap-1.5">
@@ -443,12 +646,21 @@ export function ThresholdControlsPanel({
         </div>
 
         {botError && (
-          <p
+          <div
             role="alert"
-            className="text-[11px] text-rose-200 bg-rose-950/40 border border-rose-500/40 rounded px-2.5 py-1.5"
+            className="text-[11px] text-rose-200 bg-rose-950/40 border border-rose-500/40 rounded px-2.5 py-2 flex flex-col gap-1.5 break-words overflow-hidden"
           >
-            {botError}
-          </p>
+            <p className="break-words">{botError}</p>
+            {/429|quota/i.test(botError) && lastQuery && findOfflinePreset(lastQuery) && (
+              <button
+                type="button"
+                onClick={handleUseOfflinePreset}
+                className="self-start px-2 py-1 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-mono text-[10px] cursor-pointer"
+              >
+                Load Offline Reference Preset ({lastQuery})
+              </button>
+            )}
+          </div>
         )}
 
         {/* Chat prompt input */}

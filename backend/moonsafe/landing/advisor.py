@@ -603,8 +603,21 @@ def _default_http_post_json(
             return json.loads(raw)
     except urllib.error.HTTPError as exc:
         err_text = exc.read().decode("utf-8", errors="replace")
+        detail = err_text
+        try:
+            err_json = json.loads(err_text)
+            msg = err_json.get("error", {}).get("message")
+            if isinstance(msg, str) and msg.strip():
+                detail = msg.strip().splitlines()[0]
+        except Exception:
+            pass
+        if exc.code == 429:
+            raise GeminiAdvisorError(
+                f"Gemini API free-tier quota exceeded (HTTP 429): {detail[:240]}",
+                upstream_status=429,
+            ) from exc
         raise GeminiAdvisorError(
-            f"Gemini API HTTP {exc.code}: {err_text[:400]}",
+            f"Gemini API HTTP {exc.code}: {detail[:300]}",
             upstream_status=exc.code,
         ) from exc
     except urllib.error.URLError as exc:
@@ -624,6 +637,7 @@ def _default_http_post_json(
 _FALLBACK_GEMINI_MODELS = (
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
 )
 
 
