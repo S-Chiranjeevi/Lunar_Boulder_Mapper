@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
+  Compass,
   Cpu,
   Globe,
   Infinity as InfinityIcon,
@@ -29,6 +30,7 @@ interface CoverHeroPageProps {
   onOpenInput: () => void;
   onOpenThresholds: () => void;
   onOpenGemini: () => void;
+  onOpenRover?: () => void;
   onOpenApiModal: () => void;
 }
 
@@ -42,6 +44,7 @@ export function CoverHeroPage({
   onOpenInput,
   onOpenThresholds,
   onOpenGemini,
+  onOpenRover,
   onOpenApiModal,
 }: CoverHeroPageProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -330,6 +333,16 @@ export function CoverHeroPage({
           >
             Launch Hazard Mapper
           </button>
+          {onOpenRover && (
+            <button
+              type="button"
+              onClick={onOpenRover}
+              className="liquid-glass text-sky-200 border border-sky-400/40 text-sm sm:text-base font-medium px-6 sm:px-7 py-3 rounded-full hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center gap-2"
+            >
+              <Compass size={16} className="text-sky-300" />
+              <span>Rover Guard Live</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setDiscoverOpen(true)}

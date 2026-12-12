@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Compass,
   Crosshair,
   Download,
   Eye,
@@ -80,8 +81,11 @@ import type {
 const TerrainContext3D = lazy(() =>
   import('../features/map/TerrainContext3D').then((m) => ({ default: m.TerrainContext3D })),
 );
+const RoverMonitorPanel = lazy(() =>
+  import('../features/rover/RoverMonitorPanel').then((m) => ({ default: m.RoverMonitorPanel })),
+);
 
-type ViewMode = '3d_orbit' | '3d_surface' | '2d_map';
+type ViewMode = '3d_orbit' | '3d_surface' | '2d_map' | 'rover_monitor';
 type HudTab = 'overview' | 'input' | 'thresholds' | 'inspector';
 type InspectorSubTab = 'landing' | 'layers' | 'boulders';
 
@@ -198,9 +202,27 @@ function downloadJson(filename: string, payload: unknown) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function shouldStartInRoverMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('mode') === 'rover' || window.location.hash === '#rover';
+}
+
+function requestGyroFromUserGesture(): void {
+  if (typeof window === 'undefined') return;
+  const OrientationCtor = window.DeviceOrientationEvent as unknown as {
+    requestPermission?: () => Promise<'granted' | 'denied'>;
+  };
+  if (OrientationCtor && typeof OrientationCtor.requestPermission === 'function') {
+    void OrientationCtor.requestPermission().catch(() => undefined);
+  }
+}
+
 export function App() {
-  const [showCover, setShowCover] = useState(true);
-  const [viewMode, setViewMode] = useState<ViewMode>('3d_orbit');
+  const [showCover, setShowCover] = useState(() => !shouldStartInRoverMode());
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    shouldStartInRoverMode() ? 'rover_monitor' : '3d_orbit',
+  );
   const [hudTab, setHudTab] = useState<HudTab>('overview');
   const [inspectorSubTab, setInspectorSubTab] = useState<InspectorSubTab>('landing');
   const [railVisible, setRailVisible] = useState(true);
@@ -860,6 +882,11 @@ export function App() {
             setHudTab('inspector');
             setInspectorSubTab('landing');
           }}
+          onOpenRover={() => {
+            requestGyroFromUserGesture();
+            setShowCover(false);
+            setViewMode('rover_monitor');
+          }}
           onOpenApiModal={() => setApiModalOpen(true)}
         />
         <ApiConfigModal
@@ -895,6 +922,25 @@ export function App() {
           >
             <span className="lg:hidden">{railVisible ? 'Hide HUD' : 'HUD'}</span>
             <span className="hidden lg:inline">Overview</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (viewMode !== 'rover_monitor') {
+                requestGyroFromUserGesture();
+              }
+              setViewMode((prev) => (prev === 'rover_monitor' ? '3d_orbit' : 'rover_monitor'));
+            }}
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-mono border transition-colors cursor-pointer shrink-0 ${
+              viewMode === 'rover_monitor'
+                ? 'bg-rose-500/20 text-rose-200 border-rose-400/60'
+                : 'bg-[#0a1220] border-slate-700/70 text-sky-300 hover:border-sky-400/50'
+            }`}
+            title="Live mobile camera pothole scan & gyroscope tilt guard"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span>Rover</span>
           </button>
 
           <button
@@ -1062,6 +1108,18 @@ export function App() {
             </div>
           )}
 
+          {viewMode === 'rover_monitor' && (
+            <Suspense
+              fallback={
+                <div className="w-full h-full flex items-center justify-center text-xs font-mono text-slate-400">
+                  Loading Rover Guard telemetry…
+                </div>
+              }
+            >
+              <RoverMonitorPanel autoStart />
+            </Suspense>
+          )}
+
           {viewMode === '2d_map' && !selectedImage && (
             <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
               <MapIcon className="w-8 h-8 text-sky-400/60" />
@@ -1081,33 +1139,38 @@ export function App() {
         </div>
 
         {/* Floating Top-Left Options: View Switcher (mobile/tablet), Sample Scene & 2D Overlay Controls */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 lg:right-auto lg:top-3 lg:left-3 z-20 flex flex-wrap items-center gap-1.5 sm:gap-2 lg:max-w-[calc(100%-380px)]">
-          {/* Compact mobile/tablet view mode pill switcher (hidden on lg where center telemetry pill is shown) */}
-          <div className="lg:hidden ms-panel p-0.5 rounded-full border-sky-400/25 inline-flex items-center gap-0.5 font-mono text-[10px]">
-            {(
-              [
-                { id: '3d_orbit', label: 'Orbit' },
-                { id: '3d_surface', label: '3D' },
-                { id: '2d_map', label: '2D Map' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setViewMode(tab.id);
-                  if (tab.id === '2d_map') setFitSignal((n) => n + 1);
-                }}
-                className={`px-2 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
-                  viewMode === tab.id
-                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        {viewMode !== 'rover_monitor' && (
+          <div className="absolute top-2.5 left-2.5 right-2.5 lg:right-auto lg:top-3 lg:left-3 z-20 flex flex-wrap items-center gap-1.5 sm:gap-2 lg:max-w-[calc(100%-380px)]">
+            {/* Compact mobile/tablet view mode pill switcher (hidden on lg where center telemetry pill is shown) */}
+            <div className="lg:hidden ms-panel p-0.5 rounded-full border-sky-400/25 inline-flex items-center gap-0.5 font-mono text-[10px]">
+              {(
+                [
+                  { id: '3d_orbit', label: 'Orbit' },
+                  { id: '3d_surface', label: '3D' },
+                  { id: '2d_map', label: '2D Map' },
+                  { id: 'rover_monitor', label: 'Rover' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === 'rover_monitor') {
+                      requestGyroFromUserGesture();
+                    }
+                    setViewMode(tab.id);
+                    if (tab.id === '2d_map') setFitSignal((n) => n + 1);
+                  }}
+                  className={`px-2 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === tab.id
+                      ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
           {viewMode !== '3d_orbit' && (
             <button
@@ -1192,9 +1255,10 @@ export function App() {
             </div>
           )}
         </div>
+        )}
 
-        {/* Floating Top-Center Telemetry & View Mode Bar (hidden in 2D map to avoid crowding layer strip) */}
-        {viewMode !== '2d_map' && (
+        {/* Floating Top-Center Telemetry & View Mode Bar (hidden in 2D map and rover monitor) */}
+        {viewMode !== '2d_map' && viewMode !== 'rover_monitor' && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)] hidden lg:flex items-center gap-3 ms-panel px-3 py-1.5 border-sky-400/25">
           <div className="flex items-center gap-2 pr-2 border-r border-slate-700/70">
             <span className="w-6 h-6 rounded-full border border-sky-400/50 bg-sky-500/10 flex items-center justify-center">
@@ -1243,12 +1307,16 @@ export function App() {
                 { id: '3d_orbit', label: '3D ORBIT' },
                 { id: '3d_surface', label: '3D SURFACE' },
                 { id: '2d_map', label: '2D HAZARD MAP' },
+                { id: 'rover_monitor', label: 'ROVER GUARD' },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
+                  if (tab.id === 'rover_monitor') {
+                    requestGyroFromUserGesture();
+                  }
                   setViewMode(tab.id);
                   if (tab.id === '2d_map') setFitSignal((n) => n + 1);
                 }}
@@ -1266,7 +1334,7 @@ export function App() {
         )}
 
         {/* Floating Bottom-Left Navigation Guide */}
-        {navGuideOpen && (
+        {navGuideOpen && viewMode !== 'rover_monitor' && (
           <div className="hidden lg:flex flex-col gap-2 absolute bottom-4 left-4 z-20 w-56 ms-panel p-3 border-sky-400/25 text-[11px]">
             <div className="flex items-center justify-between text-sky-300 font-mono text-[10px] tracking-wider font-semibold">
               <span>NAVIGATION GUIDE</span>
@@ -1311,6 +1379,7 @@ export function App() {
         )}
 
         {/* Floating Bottom-Center Status Pill */}
+        {viewMode !== 'rover_monitor' && (
         <div className="pointer-events-none hidden xl:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 ms-panel px-4 py-1.5 border-slate-700/70 font-mono text-[10.5px] tracking-wider text-slate-400 uppercase">
           {viewMode === '3d_orbit'
             ? '3D LRO ORBITAL CONTEXT · CLICK ANY PIN TO LOCK REGION OR PRESS [M] FOR 2D HAZARD MAP'
@@ -1318,9 +1387,10 @@ export function App() {
               ? `2D HAZARD MAP · ${filteredDetections.length} BOULDERS VISIBLE · FILTER CONFIDENCE IN INSPECTOR`
               : '3D SURFACE RELIEF · DRAG TO ORBIT · SCROLL TO ZOOM'}
         </div>
+        )}
 
         {/* Toggle Show HUD Button when hidden */}
-        {!railVisible && (
+        {!railVisible && viewMode !== 'rover_monitor' && (
           <button
             type="button"
             onClick={() => setRailVisible(true)}
@@ -1331,7 +1401,7 @@ export function App() {
         )}
 
         {/* Responsive Glass HUD Panel (Bottom sheet on mobile/portrait, Right rail on lg+ desktop) */}
-        {railVisible && (
+        {railVisible && viewMode !== 'rover_monitor' && (
           <aside className="absolute left-2 right-2 bottom-2 top-auto max-h-[54dvh] w-auto lg:left-auto lg:top-3 lg:right-3 lg:bottom-4 lg:max-h-none lg:w-[356px] z-20 ms-panel border-sky-400/25 flex flex-col overflow-hidden">
             {/* Panel Header */}
             <div className="px-3.5 py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2">
