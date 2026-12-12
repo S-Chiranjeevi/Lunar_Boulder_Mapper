@@ -24,6 +24,7 @@ import {
   listImages,
   listJobs,
   startProcessingJob,
+  testApiConnection,
   uploadImage,
 } from './api/client';
 import { ApiConfigModal } from './components/ApiConfigModal';
@@ -391,6 +392,19 @@ export function App() {
     [fetchResults],
   );
 
+  const checkBackendConnection = useCallback(async () => {
+    try {
+      const [health, loadedGemini] = await Promise.all([
+        testApiConnection(),
+        fetchGeminiStatus(getApiBaseUrl()).catch(() => null),
+      ]);
+      setApiConnected(health.ok);
+      setGeminiStatus(loadedGemini);
+    } catch {
+      setApiConnected(false);
+    }
+  }, []);
+
   const refreshWorkspace = useCallback(async () => {
     try {
       const [loadedImages, loadedJobs, loadedGemini] = await Promise.all([
@@ -414,8 +428,9 @@ export function App() {
   }, [syncJobForImage]);
 
   useEffect(() => {
-    void refreshWorkspace();
-  }, [refreshWorkspace]);
+    // Always start fresh on page load/refresh: clear prior uploads/results and prompt for a new image.
+    void checkBackendConnection();
+  }, [checkBackendConnection]);
 
   const pollJobOnce = useCallback(
     async (jobId: string) => {
@@ -996,14 +1011,14 @@ export function App() {
             setShowCover(false);
             setViewMode('3d_orbit');
             setRailVisible(true);
-            setHudTab('overview');
+            setHudTab(images.length === 0 ? 'input' : 'overview');
           }}
           onOpenSurface={() => {
             setShowCover(false);
             if (!selectedImageId && images.length > 0) setSelectedImageId(images[0].image_id);
             setViewMode('3d_surface');
             setRailVisible(true);
-            setHudTab('overview');
+            setHudTab(images.length === 0 ? 'input' : 'overview');
           }}
           onOpenMap={() => {
             setShowCover(false);
@@ -1046,7 +1061,7 @@ export function App() {
         <ApiConfigModal
           isOpen={apiModalOpen}
           onClose={() => setApiModalOpen(false)}
-          onConnected={() => void refreshWorkspace()}
+          onConnected={() => void checkBackendConnection()}
         />
       </>
     );
@@ -1681,7 +1696,7 @@ export function App() {
       <ApiConfigModal
         isOpen={apiModalOpen}
         onClose={() => setApiModalOpen(false)}
-        onConnected={() => void refreshWorkspace()}
+        onConnected={() => void checkBackendConnection()}
       />
 
       <CameraCaptureModal
