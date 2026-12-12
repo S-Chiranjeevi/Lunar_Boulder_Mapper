@@ -248,8 +248,8 @@ def main() -> None:
         model="google/gemma-4-31B-it",
         training_method="instruction",
         data_format="instruction",
-        augmentation_domain_rows=400,
-        augmentation_general_rows=100,
+        augmentation_domain_rows=8000,
+        augmentation_general_rows=2500,
         max_iterations=4,
     )
     print("AutoScientist run created:", run)

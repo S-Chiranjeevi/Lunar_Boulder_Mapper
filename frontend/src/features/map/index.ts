@@ -7,6 +7,7 @@ export { OrbitalMoonCanvas, type OrbitalPin } from './OrbitalMoonCanvas';
 export { HeroMoonBackdrop } from './HeroMoonBackdrop';
 export { LandingAdvisorPanel } from './LandingAdvisorPanel';
 export { ThresholdControlsPanel } from './ThresholdControlsPanel';
+export { TerrainCrossSectionPanel } from './TerrainCrossSectionPanel';
 export { fetchGeminiStatus, requestLandingAdvice, updateJobThresholds } from './api';
 export {
   findSafeLandingZones,
@@ -15,6 +16,21 @@ export {
   type RecommendedLandingZone,
   type SafeLandingZone,
 } from './landingZones';
+export {
+  computeBoulderCsfdStats,
+  computeBoulderShadowPolygons,
+  computeCrossSectionProfile,
+  computeDivertCorridors,
+  findPsrCavities,
+  isNominalTargetUnsafe,
+  renderDensityHeatmapDataUrl,
+  type BoulderCsfdStats,
+  type BoulderShadowPolygon,
+  type CrossSectionProfile,
+  type DivertCorridor,
+  type PsrCavityZone,
+} from './lunarAnalytics';
+export { sampleImageLuminanceGrid, type LuminanceGrid } from './rasterSampling';
 export {
   computeTraverseHazardProfile,
   TRAVERSE_CORRIDOR_RADIUS_M,

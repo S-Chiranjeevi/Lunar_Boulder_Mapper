@@ -67,6 +67,10 @@ export interface MapLayerState {
   showGraticule: boolean;
   showLandingZones: boolean;
   showSafeZones: boolean;
+  showShadowSweep: boolean;
+  sunElevationDeg: number;
+  sunAzimuthDeg: number;
+  showRockfallDensity: boolean;
   visibleRiskClasses: Record<RiskClass, boolean>;
 }
 

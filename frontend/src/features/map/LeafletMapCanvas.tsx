@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Maximize2, Minus, Plus, Route, X } from 'lucide-react';
+import { Activity, Maximize2, Minus, Plus, Route, X } from 'lucide-react';
 import {
   CircleMarker,
   ImageOverlay,
@@ -26,7 +26,17 @@ import {
   type LunarAffine2D,
 } from './coordinates';
 import type { RecommendedLandingZone } from './landingZones';
+import {
+  computeBoulderShadowPolygons,
+  computeCrossSectionProfile,
+  findPsrCavities,
+  renderDensityHeatmapDataUrl,
+  type DivertCorridor,
+  type MapLatLng,
+} from './lunarAnalytics';
 import { hasReliableGsd, resolveFootprintRadiiPx } from './missionTools';
+import { sampleImageLuminanceGrid, type LuminanceGrid } from './rasterSampling';
+import { TerrainCrossSectionPanel } from './TerrainCrossSectionPanel';
 import {
   computeTraverseHazardProfile,
   TRAVERSE_CORRIDOR_RADIUS_M,
@@ -61,7 +71,10 @@ interface LeafletMapCanvasProps {
   splitCompare?: boolean;
   traverseMode?: boolean;
   onChangeTraverseMode?: (active: boolean) => void;
+  crossSectionMode?: boolean;
+  onChangeCrossSectionMode?: (active: boolean) => void;
   landingZones?: RecommendedLandingZone[];
+  divertCorridors?: DivertCorridor[];
   selectedLandingZoneId?: string | null;
   focusedLandingZone?: { id: string; nonce: number } | null;
   onSelect: (feature: SelectedMapFeature) => void;
@@ -211,6 +224,7 @@ function MapViewportController({
 function MapInteractionHandler({
   toolMode,
   traverseMode,
+  crossSectionMode,
   imageMetadata,
   canvasFrame,
   affine,
@@ -218,9 +232,11 @@ function MapInteractionHandler({
   onPlaceProbe,
   onAddTraverseWaypoint,
   onPlaceTraversePoint,
+  onPlaceCrossSectionPoint,
 }: {
   toolMode: MapToolMode;
   traverseMode: boolean;
+  crossSectionMode: boolean;
   imageMetadata: ImageMetadata;
   canvasFrame: 'image_px' | 'lunar_local_m';
   affine: LunarAffine2D | null;
@@ -228,13 +244,16 @@ function MapInteractionHandler({
   onPlaceProbe: (centerPx: [number, number]) => void;
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
   onPlaceTraversePoint: (pt: TraverseLatLng) => void;
+  onPlaceCrossSectionPoint: (pt: MapLatLng) => void;
 }) {
   useMapEvents({
     mousemove(e) {
       onCursorMove(e.latlng.lat, e.latlng.lng);
     },
     click(e) {
-      if (traverseMode) {
+      if (crossSectionMode) {
+        onPlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+      } else if (traverseMode) {
         onPlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
       } else if (toolMode === 'probe') {
         onPlaceProbe(
@@ -364,6 +383,27 @@ function buildLzBadgeIcon(
   });
 }
 
+function buildDivertBadgeIcon(corridor: DivertCorridor, selected: boolean): L.DivIcon {
+  const border = selected ? '#ffffff' : '#10b981';
+  const bg = selected ? 'rgba(6, 28, 21, 0.96)' : 'rgba(17, 19, 23, 0.94)';
+  const hdg = `${Math.round(corridor.headingDeg).toString().padStart(3, '0')}°`;
+  return L.divIcon({
+    className: '',
+    iconSize: [188, 22],
+    iconAnchor: [94, 11],
+    html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:3px;background:${bg};border:1px solid ${border};color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;font-weight:600;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.7);cursor:pointer;"><span style="color:#10b981;font-weight:700;">${corridor.zoneId}</span><span>ΔR ${corridor.deltaRM.toFixed(0)}m</span><span style="color:#94a3b8;">·</span><span>${hdg}</span><span style="color:#94a3b8;">·</span><span style="color:#38bdf8;">Δv ${corridor.deltaVMps.toFixed(2)}m/s</span></div>`,
+  });
+}
+
+function buildCrossSectionTickIcon(label: string): L.DivIcon {
+  return L.divIcon({
+    className: '',
+    iconSize: [44, 16],
+    iconAnchor: [22, -6],
+    html: `<div style="display:inline-block;padding:1px 4px;border-radius:2px;background:rgba(17,19,23,0.9);border:1px solid rgba(56,189,248,0.55);color:#7dd3fc;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:600;white-space:nowrap;">${label}</div>`,
+  });
+}
+
 export function LeafletMapCanvas({
   imageMetadata,
   previewUrl,
@@ -383,7 +423,10 @@ export function LeafletMapCanvas({
   splitCompare = false,
   traverseMode: controlledTraverseMode,
   onChangeTraverseMode,
+  crossSectionMode: controlledCrossSectionMode,
+  onChangeCrossSectionMode,
   landingZones = [],
+  divertCorridors = [],
   selectedLandingZoneId,
   focusedLandingZone = null,
   onSelect,
@@ -399,6 +442,9 @@ export function LeafletMapCanvas({
   const [draggingSplit, setDraggingSplit] = useState(false);
   const [internalTraverseMode, setInternalTraverseMode] = useState(false);
   const [traversePoints, setTraversePoints] = useState<TraverseLatLng[]>([]);
+  const [internalCrossSectionMode, setInternalCrossSectionMode] = useState(false);
+  const [crossSectionPoints, setCrossSectionPoints] = useState<MapLatLng[]>([]);
+  const [luminanceGrid, setLuminanceGrid] = useState<LuminanceGrid | null>(null);
   const [internalSelectedLzId, setInternalSelectedLzId] = useState<string | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const combinedFitNonce = localFitNonce + fitSignal;
@@ -420,6 +466,18 @@ export function LeafletMapCanvas({
     setInternalSelectedLzId(null);
   }, [imageMetadata.image_id]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setLuminanceGrid(null);
+    if (!previewUrl) return undefined;
+    sampleImageLuminanceGrid(previewUrl, 160).then((grid) => {
+      if (!cancelled) setLuminanceGrid(grid);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewUrl, imageMetadata.image_id]);
+
   function handleSelectAndCenterLandingZone(zone: RecommendedLandingZone) {
     if (selectedLandingZoneId === undefined) {
       setInternalSelectedLzId(zone.id);
@@ -433,7 +491,12 @@ export function LeafletMapCanvas({
   }
 
   const isTraverseActive = controlledTraverseMode ?? internalTraverseMode;
+  const isCrossSectionActive = controlledCrossSectionMode ?? internalCrossSectionMode;
+
   const setTraverseActive = (next: boolean) => {
+    if (next && !onChangeCrossSectionMode) {
+      setInternalCrossSectionMode(false);
+    }
     if (onChangeTraverseMode) {
       onChangeTraverseMode(next);
     } else {
@@ -441,12 +504,28 @@ export function LeafletMapCanvas({
     }
   };
 
+  const setCrossSectionActive = (next: boolean) => {
+    if (next && !onChangeTraverseMode) {
+      setInternalTraverseMode(false);
+    }
+    if (onChangeCrossSectionMode) {
+      onChangeCrossSectionMode(next);
+    } else {
+      setInternalCrossSectionMode(next);
+    }
+  };
+
   useEffect(() => {
     setTraversePoints([]);
+    setCrossSectionPoints([]);
   }, [imageMetadata.image_id]);
 
   function handlePlaceTraversePoint(pt: TraverseLatLng) {
     setTraversePoints((prev) => (prev.length === 1 ? [prev[0], pt] : [pt]));
+  }
+
+  function handlePlaceCrossSectionPoint(pt: MapLatLng) {
+    setCrossSectionPoints((prev) => (prev.length === 1 ? [prev[0], pt] : [pt]));
   }
 
   useEffect(() => {
@@ -583,6 +662,84 @@ export function LeafletMapCanvas({
     );
   }, [traversePoints, imageMetadata, canvasFrame, affine, riskGrid, visibleDetections]);
 
+  const crossSectionProfile = useMemo(() => {
+    if (crossSectionPoints.length < 2) return null;
+    return computeCrossSectionProfile(
+      crossSectionPoints[0],
+      crossSectionPoints[1],
+      imageMetadata,
+      canvasFrame,
+      affine,
+      riskGrid,
+      visibleDetections,
+      luminanceGrid,
+      60,
+    );
+  }, [
+    crossSectionPoints,
+    imageMetadata,
+    canvasFrame,
+    affine,
+    riskGrid,
+    visibleDetections,
+    luminanceGrid,
+  ]);
+
+  const shadowPolygons = useMemo(() => {
+    if (!layers.showShadowSweep) return [];
+    return computeBoulderShadowPolygons(
+      visibleDetections,
+      layers.sunElevationDeg,
+      layers.sunAzimuthDeg,
+      imageMetadata,
+      canvasFrame,
+      affine,
+    );
+  }, [
+    layers.showShadowSweep,
+    layers.sunElevationDeg,
+    layers.sunAzimuthDeg,
+    visibleDetections,
+    imageMetadata,
+    canvasFrame,
+    affine,
+  ]);
+
+  const psrCavities = useMemo(() => {
+    if (!layers.showShadowSweep || !luminanceGrid) return [];
+    return findPsrCavities(
+      luminanceGrid,
+      layers.sunElevationDeg,
+      imageMetadata,
+      canvasFrame,
+      affine,
+    );
+  }, [
+    layers.showShadowSweep,
+    layers.sunElevationDeg,
+    luminanceGrid,
+    imageMetadata,
+    canvasFrame,
+    affine,
+  ]);
+
+  const densityHeatmapUrl = useMemo(() => {
+    if (!layers.showRockfallDensity) return null;
+    return renderDensityHeatmapDataUrl(visibleDetections, imageMetadata, 160);
+  }, [layers.showRockfallDensity, visibleDetections, imageMetadata]);
+
+  const nominalCenterLatLng = useMemo(
+    () =>
+      pxPointToLeafletLatLng(
+        imageMetadata.width_px / 2,
+        imageMetadata.height_px / 2,
+        imageMetadata,
+        canvasFrame,
+        affine,
+      ),
+    [imageMetadata, canvasFrame, affine],
+  );
+
   const cursorReadout = useMemo(() => {
     if (!cursor) {
       return canvasFrame === 'lunar_local_m'
@@ -605,7 +762,7 @@ export function LeafletMapCanvas({
   return (
     <div
       className={`ms-nac-map h-full w-full flex flex-col relative rounded-[6px] overflow-hidden border border-white/[0.14] bg-black ${
-        toolMode !== 'select' || isTraverseActive ? 'ms-map-crosshair' : ''
+        toolMode !== 'select' || isTraverseActive || isCrossSectionActive ? 'ms-map-crosshair' : ''
       }`}
     >
       <div ref={mapStageRef} className="relative flex-1 min-h-[260px] lg:min-h-[480px] w-full">
@@ -657,16 +814,38 @@ export function LeafletMapCanvas({
           >
             <Route className="w-3.5 h-3.5" />
           </button>
+          <button
+            type="button"
+            onClick={() => setCrossSectionActive(!isCrossSectionActive)}
+            aria-pressed={isCrossSectionActive}
+            className={`w-7 h-7 rounded-[4px] flex items-center justify-center transition cursor-pointer ${
+              isCrossSectionActive
+                ? 'bg-sky-500 text-slate-950'
+                : 'text-slate-200 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Toggle Elevation & Hazard Cross-Section Profiler"
+            aria-label="Toggle Cross-Section Profiler"
+          >
+            <Activity className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* Active Mode Indicator */}
-        {(toolMode !== 'select' || isTraverseActive) && (
-          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-[4px] bg-[#111317]/95 border border-[#d83933]/70 text-[11px] font-mono text-slate-100 shadow-lg">
-            {isTraverseActive
-              ? 'TRAVERSE PLANNER · Click two points on the map for START & WAYPOINT'
-              : toolMode === 'probe'
-                ? 'Click map to position landing footprint probe'
-                : 'Click map to drop rover traverse waypoints'}
+        {(toolMode !== 'select' || isTraverseActive || isCrossSectionActive) && (
+          <div
+            className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-[4px] bg-[#111317]/95 border text-[11px] font-mono text-slate-100 shadow-lg ${
+              isCrossSectionActive ? 'border-sky-400/75' : 'border-[#d83933]/70'
+            }`}
+          >
+            {isCrossSectionActive
+              ? crossSectionPoints.length === 1
+                ? 'CROSS-SECTION PROFILER · Point A locked — click Point B to sample relief & boulders'
+                : 'CROSS-SECTION PROFILER · Click Point A and Point B anywhere on map'
+              : isTraverseActive
+                ? 'TRAVERSE PLANNER · Click two points on the map for START & WAYPOINT'
+                : toolMode === 'probe'
+                  ? 'Click map to position landing footprint probe'
+                  : 'Click map to drop rover traverse waypoints'}
           </div>
         )}
 
@@ -844,6 +1023,21 @@ export function LeafletMapCanvas({
                 <span className="w-2.5 h-2.5 border border-dashed border-[#10b981] bg-[#10b981]/20 inline-block" /> LZ pad
               </span>
             )}
+            {layers.showShadowSweep && (
+              <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-indigo-300">
+                <span className="w-2.5 h-2.5 bg-indigo-400/35 border border-indigo-400 inline-block" /> PSR / shadow
+              </span>
+            )}
+            {layers.showRockfallDensity && (
+              <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-amber-300">
+                <span className="w-2.5 h-2.5 bg-gradient-to-r from-[#38bdf8] via-[#f59e0b] to-[#d83933] inline-block rounded-[2px]" /> ejecta density
+              </span>
+            )}
+            {divertCorridors.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-sky-300">
+                <span className="w-3 border-t border-dashed border-[#38bdf8] inline-block" /> divert Δv
+              </span>
+            )}
           </div>
         </div>
 
@@ -922,6 +1116,7 @@ export function LeafletMapCanvas({
         <MapInteractionHandler
           toolMode={toolMode}
           traverseMode={isTraverseActive}
+          crossSectionMode={isCrossSectionActive}
           imageMetadata={imageMetadata}
           canvasFrame={canvasFrame}
           affine={affine}
@@ -929,6 +1124,7 @@ export function LeafletMapCanvas({
           onPlaceProbe={onPlaceProbe}
           onAddTraverseWaypoint={onAddTraverseWaypoint}
           onPlaceTraversePoint={handlePlaceTraversePoint}
+          onPlaceCrossSectionPoint={handlePlaceCrossSectionPoint}
         />
         <div className="pointer-events-none absolute bottom-12 right-3 z-[450]">
           <DynamicScaleBar imageMetadata={imageMetadata} canvasFrame={canvasFrame} />
@@ -936,6 +1132,68 @@ export function LeafletMapCanvas({
 
         {layers.showImage && (
           <ImageOverlay url={previewUrl} bounds={imageBounds} opacity={layers.imageOpacity} />
+        )}
+
+        {/* Rockfall / Ejecta Kernel-Density Heatmap Overlay */}
+        {layers.showRockfallDensity && densityHeatmapUrl && (
+          <Pane name="rockfallDensityPane" style={{ zIndex: 430 }}>
+            <ImageOverlay
+              url={densityHeatmapUrl}
+              bounds={imageBounds}
+              opacity={0.78}
+              pane="rockfallDensityPane"
+            />
+          </Pane>
+        )}
+
+        {/* Polar Sun-Angle Shadow Sweep & PSR / Low-Illumination Cavity Risks */}
+        {layers.showShadowSweep && (
+          <Pane name="shadowSweepPane" style={{ zIndex: 445 }}>
+            {psrCavities.map((psr) => (
+              <Rectangle
+                key={psr.id}
+                bounds={psr.bounds}
+                pane="shadowSweepPane"
+                pathOptions={{
+                  color: '#818cf8',
+                  weight: 1,
+                  dashArray: '4 3',
+                  fillColor: '#312e81',
+                  fillOpacity: 0.34,
+                  interactive: !isTraverseActive && !isCrossSectionActive,
+                }}
+              >
+                <Tooltip sticky>
+                  <span className="font-mono text-[11px]">
+                    PSR / Low-Illumination Risk · Elev {layers.sunElevationDeg}° · Lum{' '}
+                    {(psr.meanLuminance * 100).toFixed(0)}%
+                  </span>
+                </Tooltip>
+              </Rectangle>
+            ))}
+            {shadowPolygons.map((shadow) => (
+              <Polygon
+                key={`shadow_${shadow.detectionId}`}
+                positions={shadow.positions}
+                pane="shadowSweepPane"
+                pathOptions={{
+                  color: '#38bdf8',
+                  weight: 0.75,
+                  opacity: 0.55,
+                  fillColor: '#020617',
+                  fillOpacity: 0.68,
+                  interactive: !isTraverseActive && !isCrossSectionActive,
+                }}
+              >
+                <Tooltip sticky>
+                  <span className="font-mono text-[11px]">
+                    Projected Shadow · {shadow.shadowLengthM.toFixed(1)} m @{' '}
+                    {layers.sunElevationDeg}° elev / {layers.sunAzimuthDeg}° az
+                  </span>
+                </Tooltip>
+              </Polygon>
+            ))}
+          </Pane>
         )}
 
         {graticuleLines.map((line, idx) => (
@@ -977,6 +1235,11 @@ export function LeafletMapCanvas({
               }}
               eventHandlers={{
                 click: (e) => {
+                  if (isCrossSectionActive) {
+                    L.DomEvent.stopPropagation(e);
+                    handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                    return;
+                  }
                   if (isTraverseActive) {
                     L.DomEvent.stopPropagation(e);
                     handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
@@ -986,7 +1249,7 @@ export function LeafletMapCanvas({
                 },
               }}
             >
-              {toolMode === 'select' && !isTraverseActive && (
+              {toolMode === 'select' && !isTraverseActive && !isCrossSectionActive && (
                 <Tooltip sticky>
                   <span className="font-mono text-[11px]">
                     {cell.cell_id} · {cell.class.toUpperCase()} · {cell.boulder_count} boulders
@@ -1037,6 +1300,11 @@ export function LeafletMapCanvas({
                   }}
                   eventHandlers={{
                     click: (e) => {
+                      if (isCrossSectionActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
                       if (isTraverseActive) {
                         L.DomEvent.stopPropagation(e);
                         handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
@@ -1046,7 +1314,7 @@ export function LeafletMapCanvas({
                     },
                   }}
                 >
-                  {toolMode === 'select' && !isTraverseActive && (
+                  {toolMode === 'select' && !isTraverseActive && !isCrossSectionActive && (
                     <Tooltip sticky>
                       <span className="font-mono text-[11px]">
                         {det.estimated_size_m !== null
@@ -1068,6 +1336,11 @@ export function LeafletMapCanvas({
                     }}
                     eventHandlers={{
                       click: (e) => {
+                        if (isCrossSectionActive) {
+                          L.DomEvent.stopPropagation(e);
+                          handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                          return;
+                        }
                         if (isTraverseActive) {
                           L.DomEvent.stopPropagation(e);
                           handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
@@ -1121,6 +1394,11 @@ export function LeafletMapCanvas({
                   }}
                   eventHandlers={{
                     click: (e) => {
+                      if (isCrossSectionActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
                       if (isTraverseActive) {
                         L.DomEvent.stopPropagation(e);
                         handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
@@ -1149,6 +1427,11 @@ export function LeafletMapCanvas({
                   }}
                   eventHandlers={{
                     click: (e) => {
+                      if (isCrossSectionActive) {
+                        L.DomEvent.stopPropagation(e);
+                        handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                        return;
+                      }
                       if (isTraverseActive) {
                         L.DomEvent.stopPropagation(e);
                         handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
@@ -1198,6 +1481,87 @@ export function LeafletMapCanvas({
           />
         )}
 
+        {/* Pinpoint Crater-Rim & Fuel-Divert Guidance Corridors (SLIM / LHDAC-inspired) */}
+        {divertCorridors.length > 0 && (
+          <Pane name="divertCorridorPane" style={{ zIndex: 462 }}>
+            <CircleMarker
+              center={nominalCenterLatLng}
+              radius={6}
+              pane="divertCorridorPane"
+              pathOptions={{
+                color: '#efece3',
+                fillColor: '#d83933',
+                fillOpacity: 0.95,
+                weight: 2,
+                interactive: !isTraverseActive && !isCrossSectionActive,
+              }}
+            >
+              <Tooltip sticky>
+                <span className="font-mono text-[11px]">
+                  NOMINAL TARGET · Hazardous / Divert Required
+                </span>
+              </Tooltip>
+            </CircleMarker>
+
+            {divertCorridors.map((corridor) => {
+              const targetZone = landingZones.find((z) => z.id === corridor.zoneId);
+              const isSelected =
+                activeSelectedLzId === corridor.zoneId ||
+                focusedLandingZone?.id === corridor.zoneId;
+              const handleCorridorClick = (e: L.LeafletMouseEvent) => {
+                L.DomEvent.stopPropagation(e);
+                if (isCrossSectionActive) {
+                  handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                  return;
+                }
+                if (isTraverseActive) {
+                  handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
+                  return;
+                }
+                if (targetZone) {
+                  handleSelectAndCenterLandingZone(targetZone);
+                }
+              };
+
+              return (
+                <span key={`divert_${corridor.zoneId}`}>
+                  <Polyline
+                    positions={[corridor.fromLatLng, corridor.toLatLng]}
+                    pane="divertCorridorPane"
+                    pathOptions={{
+                      color: isSelected
+                        ? '#ffffff'
+                        : corridor.zoneId === 'LZ-1'
+                          ? '#10b981'
+                          : '#38bdf8',
+                      weight: isSelected ? 3 : 2,
+                      dashArray: '7 5',
+                      opacity: isSelected ? 0.98 : 0.85,
+                    }}
+                    eventHandlers={{ click: handleCorridorClick }}
+                  >
+                    {!isTraverseActive && !isCrossSectionActive && (
+                      <Tooltip sticky>
+                        <span className="font-mono text-[11px]">
+                          Divert {corridor.zoneId} · ΔR {corridor.deltaRM.toFixed(1)} m ·{' '}
+                          {Math.round(corridor.headingDeg)}° · Δv {corridor.deltaVMps.toFixed(2)} m/s ·
+                          TRN: {corridor.landmarkLock}
+                        </span>
+                      </Tooltip>
+                    )}
+                  </Polyline>
+                  <Marker
+                    position={corridor.midpointLatLng}
+                    pane="divertCorridorPane"
+                    icon={buildDivertBadgeIcon(corridor, isSelected)}
+                    eventHandlers={{ click: handleCorridorClick }}
+                  />
+                </span>
+              );
+            })}
+          </Pane>
+        )}
+
         {/* Autonomous 3x3 Safe-Landing Zone Recommender Markers */}
         <Pane name="landingZonePane" style={{ zIndex: 465 }}>
           {landingZones.map((zone) => {
@@ -1214,6 +1578,10 @@ export function LeafletMapCanvas({
 
             const handleZoneClick = (e: L.LeafletMouseEvent) => {
               L.DomEvent.stopPropagation(e);
+              if (isCrossSectionActive) {
+                handlePlaceCrossSectionPoint([e.latlng.lat, e.latlng.lng]);
+                return;
+              }
               if (isTraverseActive) {
                 handlePlaceTraversePoint([e.latlng.lat, e.latlng.lng]);
                 return;
@@ -1235,7 +1603,7 @@ export function LeafletMapCanvas({
                   }}
                   eventHandlers={{ click: handleZoneClick }}
                 >
-                  {!isTraverseActive && (
+                  {!isTraverseActive && !isCrossSectionActive && (
                     <Tooltip sticky>
                       <span className="font-mono text-[11px]">
                         {zone.rank} · {zone.safePct.toFixed(0)}% Clear · {clearanceLabel}
@@ -1391,8 +1759,79 @@ export function LeafletMapCanvas({
             </Tooltip>
           </CircleMarker>
         ))}
+
+        {/* Interactive Elevation & Hazard Cross-Section Profiler Overlay (Point A -> Point B) */}
+        <Pane name="crossSectionPane" style={{ zIndex: 475 }}>
+          {crossSectionPoints.length === 2 && (
+            <Polyline
+              positions={[crossSectionPoints[0], crossSectionPoints[1]]}
+              pane="crossSectionPane"
+              pathOptions={{
+                color: '#38bdf8',
+                weight: 3,
+                dashArray: '6 4',
+                opacity: 0.96,
+                interactive: false,
+              }}
+            />
+          )}
+          {crossSectionProfile?.ticks.slice(1, -1).map((tick, idx) => (
+            <span key={`xsec_tick_${idx}`}>
+              <CircleMarker
+                center={tick.position}
+                radius={2.5}
+                pane="crossSectionPane"
+                pathOptions={{
+                  color: '#fbbf24',
+                  fillColor: '#fbbf24',
+                  fillOpacity: 1,
+                  weight: 1.25,
+                  interactive: false,
+                }}
+              />
+              <Marker
+                position={tick.position}
+                pane="crossSectionPane"
+                icon={buildCrossSectionTickIcon(tick.label)}
+                interactive={false}
+              />
+            </span>
+          ))}
+          {crossSectionPoints.map((pt, idx) => (
+            <CircleMarker
+              key={`xsec_pt_${idx}`}
+              center={pt}
+              radius={6}
+              pane="crossSectionPane"
+              pathOptions={{
+                color: '#efece3',
+                fillColor: idx === 0 ? '#38bdf8' : '#f59e0b',
+                fillOpacity: 1,
+                weight: 2,
+                interactive: false,
+              }}
+            >
+              <Tooltip
+                permanent
+                direction="top"
+                offset={[0, -8]}
+                className="!bg-[#111317] !text-sky-200 !border !border-sky-400 !rounded-[3px] !px-1.5 !py-0.5 !font-mono !text-[9px] !font-bold !tracking-wider !shadow-md"
+              >
+                {idx === 0 ? 'POINT A' : 'POINT B'}
+              </Tooltip>
+            </CircleMarker>
+          ))}
+        </Pane>
         </MapContainer>
       </div>
+
+      {(isCrossSectionActive || crossSectionPoints.length > 0) && (
+        <TerrainCrossSectionPanel
+          pointCount={crossSectionPoints.length}
+          profile={crossSectionProfile}
+          onClear={() => setCrossSectionPoints([])}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[var(--ms-bg-surface)] border-t border-[var(--ms-border-subtle)] text-[11px] font-mono text-[#94a3b8] tabular-nums">
         <span>{cursorReadout}</span>

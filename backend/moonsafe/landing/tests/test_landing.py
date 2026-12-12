@@ -403,6 +403,65 @@ class JointLandingAdvisorTests(unittest.TestCase):
             self.assertEqual(client.model, "adaption/deepseek-v4-flash")
             self.assertEqual(captured_headers[0]["Authorization"], "Bearer pt_live_test_key")
 
+    def test_adaption_landing_vision_evaluates_candidates(self) -> None:
+        def _transport(url, payload, headers, timeout_s):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "scene_terrain_summary": "Smooth mare regolith near L1.",
+                                    "recommended_candidate_id": "L1",
+                                    "candidates": [
+                                        {
+                                            "candidate_id": "L1",
+                                            "gemini_score": 88,
+                                            "verdict": "recommended",
+                                            "terrain_type": "smooth mare",
+                                            "slope_shadow_risk": "low",
+                                            "crater_hazard": "low",
+                                            "surface_roughness": "smooth",
+                                            "visual_hazards": [],
+                                            "reasoning": "Flat, well-lit regolith.",
+                                        }
+                                    ],
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        with patch.dict(
+            os.environ,
+            {
+                "MOONSAFE_DISABLE_DOTENV": "1",
+                "ADAPTION_API_KEY": "pt_live_test_key",
+                "ADAPTION_VISION_MODEL": "gemma-4-26b-a4b-it",
+            },
+            clear=True,
+        ):
+            client = AdaptionThresholdClient(transport=_transport)
+            raw = client.evaluate_candidates(
+                b"\x89PNG\r\n\x1a\n",
+                {"width_px": 512, "height_px": 512},
+                [
+                    {
+                        "candidate_id": "L1",
+                        "center_px": [100, 100],
+                        "ml_score": 90.0,
+                        "ml_verdict": "clear",
+                        "boulders_inside": 0,
+                        "boulders_nearby_buffer": 0,
+                        "max_boulder_size_m": 0.0,
+                        "cell_counts": {"safe": 4, "caution": 0, "unsafe": 0, "uncertain": 0},
+                    }
+                ],
+            )
+            self.assertEqual(raw["recommended_candidate_id"], "L1")
+            self.assertEqual(client.model, "adaption/gemma-4-26b-a4b-it")
+
 
 if __name__ == "__main__":
     unittest.main()
