@@ -197,13 +197,13 @@ export function TacticalDrawer({
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="relative mx-2 my-2 pb-[env(safe-area-inset-bottom)] lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:right-3 lg:bottom-4 z-30 lg:w-[356px] bg-[#0c1424]/94 backdrop-blur-md border border-slate-700/75 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:right-3 lg:bottom-4 z-30 lg:w-[372px] bg-[#0c1424]/94 backdrop-blur-md border border-slate-700/75 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
       {/* Panel Header */}
-      <div className="px-4 py-3.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#081020]/70">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-sky-400/50 shrink-0" />
+      <div className="px-4 py-4 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#081020]/70">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-sky-400/50 shrink-0" />
           <div className="min-w-0">
-            <div className="text-base font-semibold text-slate-100 truncate">{sceneTitle}</div>
+            <div className="text-lg font-semibold text-slate-100 truncate">{sceneTitle}</div>
             <div className="flex items-center gap-2 mt-0.5 font-mono text-xs">
               <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-200">LRO NAC</span>
               <span className="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-300 uppercase">
@@ -215,7 +215,7 @@ export function TacticalDrawer({
         <button
           type="button"
           onClick={onCollapse}
-          className="font-mono text-sm font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-white/5 cursor-pointer shrink-0"
+          className="font-mono text-sm font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 px-3 py-2 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
         >
           <span>HIDE</span>
           <ChevronRight className="w-5 h-5" />
@@ -223,7 +223,7 @@ export function TacticalDrawer({
       </div>
 
       {/* 4 HUD Tabs */}
-      <div className="grid grid-cols-4 border-b border-slate-800/90 bg-[#070d19]/70 font-mono text-xs sm:text-[13px]">
+      <div className="grid grid-cols-4 border-b border-slate-800/90 bg-[#070d19]/70 font-mono text-xs sm:text-sm">
         {(
           [
             { id: 'overview', label: 'OVERVIEW' },
@@ -236,7 +236,7 @@ export function TacticalDrawer({
             key={tab.id}
             type="button"
             onClick={() => onChangeHudTab(tab.id)}
-            className={`px-1.5 py-3.5 border-b-2 transition-colors cursor-pointer truncate ${
+            className={`px-1.5 py-4 border-b-2 transition-colors cursor-pointer truncate ${
               hudTab === tab.id
                 ? 'border-sky-400 text-sky-200 font-semibold bg-sky-500/10'
                 : 'border-transparent text-slate-300 hover:text-white'
@@ -502,10 +502,10 @@ export function TacticalDrawer({
                 const dropped = e.dataTransfer.files?.[0];
                 if (dropped) onChangePendingFile(dropped);
               }}
-              className="w-full rounded-2xl border border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 p-6 flex flex-col items-center gap-2.5 text-center transition-colors cursor-pointer"
+              className="w-full rounded-2xl border border-dashed border-slate-600/80 hover:border-sky-400/80 bg-[#081020]/70 p-7 flex flex-col items-center justify-center gap-3 text-center transition-colors cursor-pointer"
             >
-              <Upload className="w-7 h-7 text-sky-400" />
-              <span className="text-base font-semibold text-slate-100">
+              <Upload className="w-10 h-10 text-sky-400" />
+              <span className="text-lg font-semibold text-slate-100">
                 {pendingFile ? pendingFile.name : 'Drop LRO NAC PNG / JPEG / TIFF'}
               </span>
               <span className="text-sm text-slate-300">
@@ -519,34 +519,34 @@ export function TacticalDrawer({
               <button
                 type="button"
                 onClick={onOpenCamera}
-                className="w-full ms-btn-secondary text-base font-medium py-3 justify-center rounded-xl"
+                className="w-full ms-btn-secondary text-base font-semibold py-4 justify-center rounded-xl"
               >
-                <Camera className="w-5 h-5 text-sky-400" />
+                <Camera className="w-6 h-6 text-sky-400" />
                 <span>Capture from Camera</span>
               </button>
             )}
 
-            <div className="flex items-center justify-between text-xs sm:text-sm font-mono text-slate-200">
+            <div className="flex items-center justify-between text-sm font-mono text-slate-200">
               <button
                 type="button"
                 onClick={() => manifestInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 py-1 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-2 py-2 hover:text-white cursor-pointer"
               >
-                <FileJson className="w-4 h-4 text-sky-400" />
+                <FileJson className="w-5 h-5 text-sky-400" />
                 <span>{pendingManifest ? pendingManifest.name : 'Attach JSON'}</span>
               </button>
               <button
                 type="button"
                 onClick={onDownloadSampleManifest}
-                className="inline-flex items-center gap-1.5 py-1 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-2 py-2 hover:text-white cursor-pointer"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-5 h-5" />
                 <span>Sample JSON</span>
               </button>
               <button
                 type="button"
                 onClick={onToggleGsdOverride}
-                className="py-1 hover:text-white cursor-pointer"
+                className="py-2 hover:text-white cursor-pointer"
               >
                 + GSD
               </button>
@@ -616,20 +616,20 @@ export function TacticalDrawer({
               </select>
             </label>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
                 onClick={onUploadRaster}
                 disabled={!pendingFile || isUploading}
-                className="ms-btn-secondary text-sm font-medium py-3 rounded-xl"
+                className="ms-btn-secondary text-base font-semibold py-3.5 rounded-xl"
               >
-                <Upload className="w-4 h-4" />
+                <Upload className="w-5 h-5" />
                 <span>{isUploading ? 'Uploading…' : 'Upload Raster'}</span>
               </button>
               {jobIsRunning ? (
-                <div className="flex items-center gap-1.5">
-                  <div className="ms-btn-primary text-sm font-semibold py-3 rounded-xl flex-1 opacity-90 cursor-wait">
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                <div className="flex items-center gap-2">
+                  <div className="ms-btn-primary text-base font-semibold py-3.5 rounded-xl flex-1 opacity-90 cursor-wait">
+                    <Loader2 className="w-5 h-5 animate-spin" />
                     <span>
                       {activeJob?.stage ?? 'queued'}
                       {scanElapsedSec > 0 ? ` · ${scanElapsedSec}s` : ''}
@@ -639,9 +639,9 @@ export function TacticalDrawer({
                     type="button"
                     onClick={onCancelScan}
                     title="Cancel scan"
-                    className="ms-btn-secondary px-3 py-3 text-sm rounded-xl text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
+                    className="ms-btn-secondary px-3.5 py-3.5 text-base rounded-xl text-[#ff938e] border-[#d83933]/50 hover:bg-[#d83933]/20"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-5 h-5" />
                   </button>
                 </div>
               ) : (
@@ -649,9 +649,9 @@ export function TacticalDrawer({
                   type="button"
                   onClick={onRunCollectiveScan}
                   disabled={!selectedImage}
-                  className="ms-btn-primary text-sm font-semibold py-3 rounded-xl"
+                  className="ms-btn-primary text-base font-semibold py-3.5 rounded-xl"
                 >
-                  <Play className="w-4 h-4" />
+                  <Play className="w-5 h-5" />
                   <span>Run Screening</span>
                 </button>
               )}

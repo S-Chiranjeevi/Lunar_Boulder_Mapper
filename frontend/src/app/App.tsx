@@ -1242,7 +1242,7 @@ export function App() {
       </div>
 
       {/* Main Full-Viewport Orbital / Map Stage + Scrollable Mobile HUD */}
-      <div className="relative flex flex-col lg:flex-1 lg:min-h-0 w-full">
+      <div className="relative flex-1 flex flex-col lg:min-h-0 w-full">
         <main
           className={`relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
             viewMode === 'rover_monitor'
@@ -1376,30 +1376,30 @@ export function App() {
           {viewMode === '2d_map' && !selectedImage && (
             <div className="w-full h-full flex items-center justify-center p-4">
               <div className="ms-panel max-w-md w-full p-6 flex flex-col items-center text-center gap-4 shadow-xl rounded-2xl">
-                <span className="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <MapIcon className="w-7 h-7 text-sky-300" />
+                <span className="w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
+                  <MapIcon className="w-8 h-8 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-lg font-semibold text-white">Ready to Screen Lunar Terrain</h3>
-                  <p className="text-sm text-slate-300 mt-1.5 leading-relaxed">
+                  <h3 className="text-xl font-semibold text-white">Ready to Screen Lunar Terrain</h3>
+                  <p className="text-sm sm:text-base text-slate-300 mt-1.5 leading-relaxed">
                     Upload a lunar NAC image in the INPUT panel to detect boulders and map safe landing zones.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
                     }}
-                    className="ms-btn-primary text-sm font-semibold px-5 py-3 rounded-xl"
+                    className="ms-btn-primary text-base font-semibold px-6 py-3.5 rounded-xl"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setCameraOpen(true)}
-                    className="ms-btn-secondary text-sm font-medium px-5 py-3 rounded-xl"
+                    className="ms-btn-secondary text-base font-medium px-6 py-3.5 rounded-xl"
                   >
                     Use Camera
                   </button>

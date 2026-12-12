@@ -317,8 +317,8 @@ export function CoverHeroPage({
         </div>
       )}
 
-      {/* Hero Frontline (Anchored cleanly at the bottom with large readable typography) */}
-      <section className="absolute inset-x-0 bottom-0 z-20 flex flex-col items-center text-center px-5 sm:px-10 lg:px-12 pb-[calc(1.75rem+env(safe-area-inset-bottom))] lg:pb-24 pointer-events-none">
+      {/* Hero Frontline (Positioned around 3/4 down the page, clear of the very bottom edge) */}
+      <section className="absolute inset-x-0 top-[68%] sm:top-[67%] lg:top-[64%] -translate-y-1/2 z-20 flex flex-col items-center text-center px-5 sm:px-10 lg:px-12 pointer-events-none">
         <div className="max-w-3xl w-full flex flex-col items-center pointer-events-auto">
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#070d19]/75 backdrop-blur-md border border-sky-400/40 text-sky-200 text-sm sm:text-base font-medium mb-4">
             <Radar size={18} className="text-sky-400 shrink-0" />
