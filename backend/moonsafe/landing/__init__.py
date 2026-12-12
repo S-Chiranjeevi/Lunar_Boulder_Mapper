@@ -9,6 +9,7 @@ from .advisor import (
     extract_ml_landing_candidates,
     fuse_ml_and_gemini_decisions,
     gemini_status_summary,
+    recommend_thresholds_for_vehicle,
     render_landing_briefing_png,
 )
 
@@ -21,5 +22,6 @@ __all__ = [
     "extract_ml_landing_candidates",
     "fuse_ml_and_gemini_decisions",
     "gemini_status_summary",
+    "recommend_thresholds_for_vehicle",
     "render_landing_briefing_png",
 ]
