@@ -125,8 +125,8 @@ export function CoverHeroPage({
       {/* Navbar */}
       <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
         {/* Logo (Left) */}
-        <div className="flex items-center gap-2.5 text-white font-medium text-lg lg:text-base tracking-tight min-w-0">
-          <InfinityIcon size={28} strokeWidth={1.6} className="text-slate-200 shrink-0 lg:w-[22px] lg:h-[22px]" />
+        <div className="flex items-center gap-2.5 text-white font-semibold text-xl lg:text-base tracking-tight min-w-0">
+          <InfinityIcon size={32} strokeWidth={1.7} className="text-slate-200 shrink-0 lg:w-[22px] lg:h-[22px]" />
           <span className="truncate">MoonSafe</span>
           <span className="hidden lg:inline font-mono text-[10px] tracking-widest text-slate-400 pl-1 shrink-0">
             // LRO NAC
@@ -240,7 +240,7 @@ export function CoverHeroPage({
           aria-label="Toggle navigation menu"
           className="lg:hidden liquid-glass text-white p-3 rounded-xl cursor-pointer shrink-0"
         >
-          {menuOpen ? <X size={26} /> : <Menu size={26} />}
+          {menuOpen ? <X size={30} /> : <Menu size={30} />}
         </button>
       </header>
 
@@ -317,23 +317,23 @@ export function CoverHeroPage({
       )}
 
       {/* Hero Content (Bottom-Left) */}
-      <section className="absolute bottom-0 left-0 right-0 sm:right-auto z-20 px-4 sm:px-12 pb-[calc(1.75rem+env(safe-area-inset-bottom))] sm:pb-12 max-w-2xl">
-        <p className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.2em] uppercase text-slate-300/90 sm:text-slate-400 mb-2 sm:mb-3 break-words">
+      <section className="absolute bottom-0 left-0 right-0 lg:right-auto z-20 px-5 sm:px-8 lg:px-12 pb-[calc(1.75rem+env(safe-area-inset-bottom))] lg:pb-12 max-w-2xl">
+        <p className="font-mono text-[11px] tracking-[0.12em] lg:tracking-[0.2em] uppercase text-slate-300/90 lg:text-slate-400 mb-2 lg:mb-3 break-words">
           LRO Reconnaissance Orbiter // Joint ML + Gemini Vision
         </p>
-        <h1 className="text-white text-[1.75rem] sm:text-5xl lg:text-[3.5rem] font-medium leading-[1.15] sm:leading-tight tracking-tight mb-2.5 sm:mb-4 break-words">
+        <h1 className="text-white text-3xl sm:text-4xl lg:text-[3.5rem] font-medium leading-[1.15] lg:leading-tight tracking-tight mb-3 lg:mb-4 break-words">
           Mapping Safe Lunar Touchdowns
         </h1>
-        <p className="text-slate-200/90 sm:text-slate-300/75 text-[13px] sm:text-sm leading-relaxed mb-5 sm:mb-7 max-w-md break-words">
+        <p className="text-slate-200/90 lg:text-slate-300/75 text-sm leading-relaxed mb-5 lg:mb-7 max-w-md break-words">
           Automated boulder detection and terrain hazard screening from LRO Narrow Angle Camera
           imagery—combining YOLOv8 detections with Gemini Vision consensus for safer lunar landing
           zones.
         </p>
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5 lg:gap-3">
           <button
             type="button"
             onClick={onOpenMap}
-            className="bg-white text-black text-sm sm:text-base font-medium px-5 sm:px-7 py-2.5 sm:py-3 rounded-full hover:bg-white/90 transition-colors cursor-pointer"
+            className="col-span-2 lg:col-span-1 bg-white text-black text-base font-semibold px-6 lg:px-7 py-3.5 lg:py-3 rounded-full hover:bg-white/90 transition-colors cursor-pointer text-center"
           >
             Launch Hazard Mapper
           </button>
@@ -341,16 +341,16 @@ export function CoverHeroPage({
             <button
               type="button"
               onClick={onOpenRover}
-              className="liquid-glass text-sky-200 border border-sky-400/40 text-sm sm:text-base font-medium px-5 sm:px-7 py-2.5 sm:py-3 rounded-full hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center gap-2"
+              className="liquid-glass text-sky-200 border border-sky-400/40 text-sm lg:text-base font-medium px-4 lg:px-7 py-3 rounded-full hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
             >
-              <Compass size={20} className="text-sky-300 shrink-0" />
-              <span>Rover Guard Live</span>
+              <Compass size={22} className="text-sky-300 shrink-0" />
+              <span className="truncate">Rover Guard</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setDiscoverOpen(true)}
-            className="liquid-glass text-white text-sm sm:text-base font-medium px-5 sm:px-7 py-2.5 sm:py-3 rounded-full hover:bg-white/5 transition-colors cursor-pointer"
+            className="liquid-glass text-white text-sm lg:text-base font-medium px-4 lg:px-7 py-3 rounded-full hover:bg-white/5 transition-colors cursor-pointer text-center"
           >
             Discover How
           </button>

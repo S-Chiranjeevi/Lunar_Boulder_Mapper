@@ -64,8 +64,8 @@ export function TelemetrySceneBar({
             isMobile ? '' : 'pr-2 border-r border-white/15'
           }`}
         >
-          <span className="w-10 h-10 lg:w-6 lg:h-6 rounded-full border border-[#d83933]/60 bg-[#d83933]/15 flex items-center justify-center shrink-0">
-            <Crosshair className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
+          <span className="w-11 h-11 lg:w-6 lg:h-6 rounded-full border border-[#d83933]/60 bg-[#d83933]/15 flex items-center justify-center shrink-0">
+            <Crosshair className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
           </span>
           <div className="leading-tight min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100 min-w-0">
@@ -95,16 +95,16 @@ export function TelemetrySceneBar({
             title="Previous scene ([)"
             aria-label="Previous scene"
           >
-            <ChevronLeft className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
+            <ChevronLeft className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => onCycleScene(1)}
-            className="p-2 lg:p-1 rounded border border-white/15 hover:border-[#d83933]/70 text-slate-300 cursor-pointer"
+            className="p-2.5 lg:p-1 rounded border border-white/15 hover:border-[#d83933]/70 text-slate-300 cursor-pointer"
             title="Next scene (])"
             aria-label="Next scene"
           >
-            <ChevronRight className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
+            <ChevronRight className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
           </button>
         </div>
       </div>
@@ -199,7 +199,7 @@ export function OverlayActionToolbar({
           onClick={onBackToOrbit}
           className="bg-[#111317]/95 backdrop-blur-md px-2.5 py-1.5 sm:px-3 rounded-[4px] font-mono text-[11px] text-slate-200 border border-white/15 hover:border-[#d83933]/70 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <ArrowLeft className="w-5 h-5 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
+          <ArrowLeft className="w-6 h-6 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
           <span>3D ORBIT</span>
         </button>
       )}
@@ -207,9 +207,9 @@ export function OverlayActionToolbar({
       <button
         type="button"
         onClick={onTrySampleScene}
-        className="bg-[#111317]/95 backdrop-blur-md px-2.5 py-1.5 sm:px-3 rounded-[4px] text-xs text-slate-200 border border-white/15 hover:border-[#d83933]/70 inline-flex items-center gap-1.5 cursor-pointer"
+        className="bg-[#111317]/95 backdrop-blur-md px-3 py-2 lg:py-1.5 rounded-[4px] text-xs text-slate-200 border border-white/15 hover:border-[#d83933]/70 inline-flex items-center gap-2 cursor-pointer"
       >
-        <Sparkles className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
+        <Sparkles className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
         <span>Try a sample scene</span>
       </button>
 
@@ -222,30 +222,30 @@ export function OverlayActionToolbar({
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className={`px-2.5 py-1.5 lg:py-1 rounded-[4px] inline-flex items-center gap-1.5 border transition-colors cursor-pointer tabular-nums ${
+                className={`px-2.5 py-2 lg:py-1 rounded-[4px] inline-flex items-center gap-2 border transition-colors cursor-pointer tabular-nums ${
                   item.active
                     ? 'bg-white text-black border-white font-semibold'
                     : 'bg-transparent text-slate-300 border-transparent hover:text-white'
                 }`}
               >
-                <Icon className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
+                <Icon className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
           })}
 
-          <span className="hidden sm:inline-block h-4 w-px bg-white/15 mx-0.5" aria-hidden="true" />
+          <span className="hidden lg:inline-block h-4 w-px bg-white/15 mx-0.5" aria-hidden="true" />
 
           <button
             type="button"
             onClick={onToggleSplitCompare}
-            className={`px-2.5 py-1.5 lg:py-1 rounded-[4px] inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+            className={`px-2.5 py-2 lg:py-1 rounded-[4px] inline-flex items-center gap-2 border transition-colors cursor-pointer ${
               splitCompare
                 ? 'bg-white text-black border-white font-semibold'
                 : 'bg-[#111317] text-slate-200 border-white/15 hover:border-white/35'
             }`}
           >
-            <Columns2 className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
+            <Columns2 className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span>Split-Compare</span>
           </button>
 
@@ -253,13 +253,13 @@ export function OverlayActionToolbar({
             type="button"
             onClick={onToggleTraverseMode}
             aria-pressed={traverseMode}
-            className={`px-2.5 py-1.5 lg:py-1 rounded-[4px] inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+            className={`px-2.5 py-2 lg:py-1 rounded-[4px] inline-flex items-center gap-2 border transition-colors cursor-pointer ${
               traverseMode
                 ? 'bg-[#d83933] text-white border-[#d83933] font-semibold'
                 : 'bg-[#111317] text-slate-200 border-white/15 hover:border-white/35'
             }`}
           >
-            <Route className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
+            <Route className="w-6 h-6 lg:w-3.5 lg:h-3.5 shrink-0" />
             <span>Traverse Planner</span>
           </button>
         </div>

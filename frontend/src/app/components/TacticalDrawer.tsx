@@ -216,7 +216,7 @@ export function TacticalDrawer({
           className="font-mono text-[10px] text-slate-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer shrink-0"
         >
           <span>HIDE</span>
-          <ChevronRight className="w-4 h-4 lg:w-3 lg:h-3" />
+          <ChevronRight className="w-5 h-5 lg:w-3 lg:h-3" />
         </button>
       </div>
 
@@ -355,7 +355,7 @@ export function TacticalDrawer({
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5 text-[11px] min-w-0 truncate">
-                      <Sparkles className="w-4 h-4 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
+                      <Sparkles className="w-5 h-5 lg:w-3 lg:h-3 text-[#d83933] shrink-0" />
                       <span className="truncate">{label}</span>
                     </span>
                     <span className="font-mono text-[9.5px] text-slate-400 shrink-0">{tag}</span>
@@ -424,7 +424,7 @@ export function TacticalDrawer({
                   onClick={onRunCollectiveScan}
                   className="ms-btn-primary text-xs py-2"
                 >
-                  <Play className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" />
+                  <Play className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
                   <span>RUN SCREEN</span>
                 </button>
               )}
@@ -433,7 +433,7 @@ export function TacticalDrawer({
                 onClick={onOpen2DMap}
                 className="ms-btn-secondary text-xs py-2 font-mono"
               >
-                <Layers className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
+                <Layers className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
                 <span>2D ANALYZE</span>
               </button>
             </div>
@@ -443,7 +443,7 @@ export function TacticalDrawer({
               onClick={onOpenOrbit}
               className="ms-btn-secondary w-full text-xs py-2 font-mono text-slate-300"
             >
-              <Globe className="w-4 h-4 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
+              <Globe className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933] shrink-0" />
               <span>RETURN TO LUNAR ORBIT</span>
             </button>
           </>

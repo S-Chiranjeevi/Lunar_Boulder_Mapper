@@ -1101,7 +1101,7 @@ export function App() {
             title="Live mobile camera pothole scan & gyroscope tilt guard"
             aria-label="Rover Live"
           >
-            <Compass className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
+            <Compass className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
             <span className="hidden lg:inline">Rover</span>
           </button>
 
@@ -1111,7 +1111,7 @@ export function App() {
             className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 lg:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-300 hover:border-[#d83933]/70 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
-            <Search className="w-5 h-5 lg:w-3 lg:h-3 text-[#d83933]" />
+            <Search className="w-6 h-6 lg:w-3 lg:h-3 text-[#d83933]" />
             <span className="hidden sm:inline">Search</span>
             <kbd className="hidden sm:inline-block font-mono text-[10px] px-1 py-0.5 rounded bg-white/10 text-slate-300">
               Ctrl+K
@@ -1184,7 +1184,7 @@ export function App() {
             aria-label="Export GeoJSON"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded bg-black/60 border border-white/15 text-xs text-slate-200 hover:border-[#d83933]/70 disabled:opacity-40 cursor-pointer"
           >
-            <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
+            <Download className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-[#d83933]" />
             <span className="hidden lg:inline">Export GeoJSON</span>
           </button>
         </div>
