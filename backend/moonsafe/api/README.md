@@ -60,3 +60,14 @@ and pluggable detector and risk-grid modules.
   detections remain prototype screening aids (`screening_only: true`), not
   validated mission safety guidance. See `models/README.md` for provenance and
   evaluation details.
+- **Routine scans do not call Gemini**: `include_landing_advice` defaults to
+  `false`. The UI runs Gemini only when a user explicitly requests terrain
+  consensus; repeated identical reviews and vehicle recommendations use bounded
+  in-memory caches. Vision input dimensions and response-token caps are kept
+  small to reduce API usage.
+- **10-second target**: Detection uses warmed weights, batched tiled inference,
+  and a per-image result cache. The deployed detector image is CPU-only, so a
+  hard 10-second guarantee depends on image dimensions, cache state, and host
+  CPU speed. Measure end-to-end latency on the actual deployment with the
+  largest supported raster before advertising that SLA; lowering tile/input
+  resolution can reduce small-boulder recall.

@@ -91,8 +91,10 @@ interface TacticalDrawerProps {
   showGsdOverride: boolean;
   onToggleGsdOverride: () => void;
   gsdInput: string;
+  localizationErrorPxInput: string;
   coverageInput: 'valid' | 'partial' | 'missing';
   onChangeGsdInput: (val: string) => void;
+  onChangeLocalizationErrorPxInput: (val: string) => void;
   onChangeCoverageInput: (cov: 'valid' | 'partial' | 'missing') => void;
   storedManifestSourceName: string;
   onResetManifestTemplate: () => void;
@@ -167,8 +169,10 @@ export function TacticalDrawer({
   showGsdOverride,
   onToggleGsdOverride,
   gsdInput,
+  localizationErrorPxInput,
   coverageInput,
   onChangeGsdInput,
+  onChangeLocalizationErrorPxInput,
   onChangeCoverageInput,
   storedManifestSourceName,
   onResetManifestTemplate,
@@ -617,7 +621,7 @@ export function TacticalDrawer({
                 className="inline-flex items-center justify-center lg:justify-start gap-1.5 lg:gap-1 py-3 px-2 rounded-xl bg-[#081020]/80 border border-slate-700/70 lg:border-0 lg:bg-transparent lg:p-0 hover:text-white cursor-pointer truncate"
               >
                 <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5 shrink-0" />
-                <span className="truncate">Sample JSON</span>
+                <span className="truncate">Sample JSON · verify GSD</span>
               </button>
               <button
                 type="button"
@@ -675,6 +679,19 @@ export function TacticalDrawer({
                     <option value="partial">partial</option>
                     <option value="missing">missing</option>
                   </select>
+                </label>
+                <label className="col-span-2 flex flex-col gap-1 text-slate-300 lg:text-slate-400">
+                  <span>Calibrated localization error on this raster (px)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={localizationErrorPxInput}
+                    onChange={(e) => onChangeLocalizationErrorPxInput(e.target.value)}
+                    placeholder="Leave blank if unknown"
+                    className="ms-input py-2 lg:py-1 px-2.5 lg:px-2 text-sm lg:text-xs font-mono"
+                  />
+                  <span className="text-[10px] text-slate-500">Use a measured validation error; this value propagates to size and position uncertainty.</span>
                 </label>
               </div>
             )}
