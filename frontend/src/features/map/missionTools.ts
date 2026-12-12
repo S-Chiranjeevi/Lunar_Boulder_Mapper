@@ -1,6 +1,10 @@
 import type { ImageMetadata, RiskClass, RiskGrid } from '../../app/types/contracts';
 import { applyAffine2D, extractLunarAffine, pixelBboxToLeafletBounds } from './coordinates.ts';
-import type { DetectionWithGeo, RiskCellWithBounds } from './types';
+import type {
+  DetectionWithGeo,
+  RiskCellWithBounds,
+  ThresholdRecalcPayload,
+} from './types';
 
 export interface FootprintEvaluation {
   centerPx: [number, number];
@@ -391,4 +395,106 @@ export function footprintToLeafletBounds(
     ];
   }
   return pixelBboxToLeafletBounds(bboxPx, metadata.height_px);
+}
+
+/**
+ * Local client-side fallback RiskGrid recalculation when a Render job record has expired
+ * or the backend is temporarily offline. Evaluates cells directly from cached detections.
+ */
+export function recomputeRiskGridLocally(
+  metadata: ImageMetadata,
+  detections: DetectionWithGeo[],
+  payload: ThresholdRecalcPayload,
+  previousGrid?: RiskGrid | null,
+): RiskGrid {
+  const th = payload.thresholds;
+  const gsdX =
+    typeof metadata.gsd_x_m_per_px === 'number' && metadata.gsd_x_m_per_px > 0
+      ? metadata.gsd_x_m_per_px
+      : null;
+  const gsdY =
+    typeof metadata.gsd_y_m_per_px === 'number' && metadata.gsd_y_m_per_px > 0
+      ? metadata.gsd_y_m_per_px
+      : gsdX;
+
+  const minConf = th.min_detection_confidence ?? 0;
+  const activeDets = detections.filter((d) => d.confidence >= minConf);
+  const frame: 'image_px' | 'lunar_local_m' = previousGrid?.coordinate_frame ?? 'image_px';
+  const cellW = gsdX ? th.cell_size_m / gsdX : 64;
+  const cellH = gsdY ? th.cell_size_m / gsdY : 64;
+
+  const cols = Math.max(1, Math.ceil(metadata.width_px / Math.max(4, cellW)));
+  const rows = Math.max(1, Math.ceil(metadata.height_px / Math.max(4, cellH)));
+  const cells: RiskCellWithBounds[] = [];
+
+  for (let gy = 0; gy < rows; gy += 1) {
+    const minY = gy * cellH;
+    const maxY = Math.min(metadata.height_px, (gy + 1) * cellH);
+    for (let gx = 0; gx < cols; gx += 1) {
+      const minX = gx * cellW;
+      const maxX = Math.min(metadata.width_px, (gx + 1) * cellW);
+
+      const inside = activeDets.filter((d) => {
+        const cx = (d.bbox_px[0] + d.bbox_px[2]) / 2;
+        const cy = (d.bbox_px[1] + d.bbox_px[3]) / 2;
+        return cx >= minX && cx < maxX && cy >= minY && cy < maxY;
+      });
+
+      const sizes = inside
+        .map((d) => {
+          if (typeof d.estimated_size_m === 'number' && Number.isFinite(d.estimated_size_m)) {
+            return d.estimated_size_m;
+          }
+          if (gsdX) {
+            return Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsdX;
+          }
+          return null;
+        })
+        .filter((v): v is number => v !== null);
+      const maxBoulderSizeM = sizes.length > 0 ? Math.max(...sizes) : null;
+      const boulderCount = inside.length;
+
+      let riskClass: RiskClass = 'safe';
+      const reasons: string[] = [];
+      if (metadata.coverage !== 'valid' || !gsdX) {
+        riskClass = 'uncertain';
+        reasons.push(gsdX ? 'partial_or_missing_coverage' : 'missing_gsd');
+      } else {
+        if (maxBoulderSizeM !== null && maxBoulderSizeM >= th.unsafe_boulder_size_m) {
+          riskClass = 'unsafe';
+          reasons.push('boulder_size_exceeds_unsafe_threshold');
+        } else if (boulderCount >= th.unsafe_boulder_count) {
+          riskClass = 'unsafe';
+          reasons.push('boulder_density_exceeds_unsafe_threshold');
+        } else if (
+          (maxBoulderSizeM !== null && maxBoulderSizeM >= th.caution_boulder_size_m) ||
+          boulderCount >= th.caution_boulder_count
+        ) {
+          riskClass = 'caution';
+          reasons.push('boulder_hazard_exceeds_caution_threshold');
+        }
+      }
+
+      cells.push({
+        cell_id: `cell_${gx}_${gy}`,
+        x: (minX + maxX) / 2,
+        y: (minY + maxY) / 2,
+        class: riskClass,
+        boulder_count: boulderCount,
+        max_size_m: maxBoulderSizeM,
+        coverage: metadata.coverage === 'valid' ? 1 : 0.5,
+        reason_codes: reasons,
+        bounds: [minX, minY, maxX, maxY],
+      });
+    }
+  }
+
+  return {
+    image_id: metadata.image_id,
+    coordinate_frame: frame === 'lunar_local_m' ? 'image_px' : frame,
+    cell_size_m: th.cell_size_m,
+    threshold_profile: payload.threshold_profile,
+    cells,
+    screening_only: true,
+  };
 }

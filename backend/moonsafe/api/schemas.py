@@ -89,6 +89,15 @@ class ThresholdUpdateRequest(BaseModel):
     thresholds: ThresholdOverrides | None = None
 
 
+class StatelessRiskGridRequest(BaseModel):
+    """Stateless payload for recalculating RiskGrid when a prior job is no longer on disk."""
+
+    image_metadata: dict[str, Any]
+    detections: list[dict[str, Any]]
+    threshold_profile: Literal["lander", "rover", "custom"] = "custom"
+    thresholds: ThresholdOverrides | None = None
+
+
 class ChatTurn(BaseModel):
     """Single message turn in the Gemini vehicle threshold chatbot."""
 

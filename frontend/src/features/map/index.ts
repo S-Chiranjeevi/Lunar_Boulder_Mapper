@@ -7,6 +7,12 @@ export { OrbitalMoonCanvas, type OrbitalPin } from './OrbitalMoonCanvas';
 export { HeroMoonBackdrop } from './HeroMoonBackdrop';
 export { LandingAdvisorPanel } from './LandingAdvisorPanel';
 export { ThresholdControlsPanel } from './ThresholdControlsPanel';
-export { fetchGeminiStatus, requestLandingAdvice, updateJobThresholds } from './api';
+export {
+  computeStatelessRiskGrid,
+  fetchGeminiStatus,
+  recommendVehicleThresholds,
+  requestLandingAdvice,
+  updateJobThresholds,
+} from './api';
 export * from './coordinates';
 export * from './types';

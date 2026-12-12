@@ -655,6 +655,40 @@ class MoonSafeAPITests(unittest.TestCase):
                 self.assertEqual(body["recommended_thresholds"]["unsafe_boulder_size_m"], 0.9)
                 self.assertEqual(patched.call_args.kwargs["gemini_api_key"], "byok-secret")
 
+    def test_stateless_risk_grid_endpoint(self) -> None:
+        app = create_app(data_dir=self.data_dir / "stateless", detector=StubDetector([]), risk_calculator=StubRiskGrid())
+        with TestClient(app) as client:
+            resp = client.post(
+                "/api/v1/risk-grid",
+                json={
+                    "image_metadata": {
+                        "image_id": "img_lost",
+                        "width_px": 100,
+                        "height_px": 100,
+                        "gsd_x_m_per_px": 0.5,
+                        "gsd_y_m_per_px": 0.5,
+                        "coverage": "valid",
+                        "coordinate_frame": "image_px",
+                    },
+                    "detections": [
+                        {"detection_id": "d1", "bbox_px": [10, 10, 16, 16], "confidence": 0.9, "estimated_size_m": 3.0, "position": {"frame": "image_px", "x": 13.0, "y": 13.0}},
+                        {"detection_id": "d2", "bbox_px": [20, 20, 22, 22], "confidence": 0.2, "estimated_size_m": 1.0, "position": {"frame": "image_px", "x": 21.0, "y": 21.0}},
+                    ],
+                    "threshold_profile": "custom",
+                    "thresholds": {
+                        "cell_size_m": 10.0,
+                        "caution_boulder_size_m": 0.5,
+                        "unsafe_boulder_size_m": 1.0,
+                        "min_detection_confidence": 0.5,
+                    },
+                },
+            )
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()
+            self.assertEqual(body["image_id"], "img_lost")
+            self.assertTrue(body["screening_only"])
+            self.assertEqual(body["risk_grid"]["cells"][0]["boulder_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

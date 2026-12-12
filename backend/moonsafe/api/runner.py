@@ -20,6 +20,7 @@ from .errors import JobNotReadyError, MoonSafeAPIError, UnavailableGeoreferencin
 from .schemas import (
     CreateJobRequest,
     LandingAdvisoryRequest,
+    StatelessRiskGridRequest,
     ThresholdUpdateRequest,
     resolve_threshold_config,
 )
@@ -351,6 +352,26 @@ class JobRunner:
                 },
             )
 
+    def _compute_filtered_risk_grid(
+        self,
+        image_metadata: Mapping[str, Any],
+        detections: list[dict[str, Any]],
+        threshold_config: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        min_conf = threshold_config.get("min_detection_confidence")
+        filtered_detections = (
+            [d for d in detections if float(d.get("confidence", 0.0)) >= float(min_conf)]
+            if isinstance(min_conf, (int, float))
+            else detections
+        )
+        raw_grid = self.risk_calculator.compute_risk_grid(
+            image_metadata,
+            filtered_detections,
+            threshold_config=threshold_config,
+        )
+        image_id = str(image_metadata.get("image_id") or "scene")
+        return _validate_risk_grid_shape(raw_grid, image_id, threshold_config)
+
     def recalculate_thresholds(self, job_id: str, request: ThresholdUpdateRequest) -> dict[str, Any]:
         """Recalculate RiskGrid from stored detections without rerunning detection."""
         job = self.store.get_job(job_id)
@@ -371,18 +392,11 @@ class JobRunner:
             request.thresholds,
             base_config=job.get("threshold_config"),
         )
-        min_conf = updated_config.get("min_detection_confidence")
-        filtered_detections = (
-            [d for d in job["detections"] if float(d.get("confidence", 0.0)) >= float(min_conf)]
-            if isinstance(min_conf, (int, float))
-            else job["detections"]
-        )
-        raw_grid = self.risk_calculator.compute_risk_grid(
+        risk_grid = self._compute_filtered_risk_grid(
             image.metadata,
-            filtered_detections,
-            threshold_config=updated_config,
+            job["detections"],
+            updated_config,
         )
-        risk_grid = _validate_risk_grid_shape(raw_grid, image.image_id, updated_config)
 
         return self.store.update_job(
             job_id,
@@ -392,6 +406,19 @@ class JobRunner:
             landing_advice_error=None,
             updated_at=utc_now_iso(),
         )
+
+    def compute_stateless_risk_grid(self, request: StatelessRiskGridRequest) -> dict[str, Any]:
+        """Recompute RiskGrid directly from client-held metadata and detections."""
+        updated_config = resolve_threshold_config(request.threshold_profile, request.thresholds)
+        risk_grid = self._compute_filtered_risk_grid(
+            request.image_metadata,
+            request.detections,
+            updated_config,
+        )
+        return {
+            "threshold_config": updated_config,
+            "risk_grid": risk_grid,
+        }
 
     def evaluate_landing_advice(
         self,

@@ -64,6 +64,28 @@ export async function updateJobThresholds(
   );
 }
 
+export async function computeStatelessRiskGrid(
+  payload: {
+    image_metadata: Record<string, unknown>;
+    detections: unknown[];
+    threshold_profile: ThresholdRecalcPayload['threshold_profile'];
+    thresholds: ThresholdRecalcPayload['thresholds'];
+  },
+  apiBase?: string,
+  signal?: AbortSignal,
+): Promise<ThresholdRecalcResponse> {
+  return requestWithPrefixFallback<ThresholdRecalcResponse>(
+    '/risk-grid',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+    apiBase,
+  );
+}
+
 export async function fetchGeminiStatus(
   apiBase?: string,
   signal?: AbortSignal,

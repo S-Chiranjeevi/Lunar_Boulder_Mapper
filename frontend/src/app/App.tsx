@@ -40,6 +40,7 @@ import { CameraCaptureModal } from './components/CameraCaptureModal';
 import { CoverHeroPage } from './components/CoverHeroPage';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import {
+  computeStatelessRiskGrid,
   fetchGeminiStatus,
   InspectionPanel,
   LandingAdvisorPanel,
@@ -53,6 +54,7 @@ import {
 } from '../features/map';
 import {
   hasReliableGsd,
+  recomputeRiskGridLocally,
 } from '../features/map/missionTools';
 import type {
   DetectionWithGeo,
@@ -676,7 +678,42 @@ export function App() {
       setLandingAdviceOverride(null);
       setThresholdSuccess(true);
     } catch (err) {
-      setThresholdError(err instanceof Error ? err.message : 'Failed to recalculate thresholds.');
+      const msg = err instanceof Error ? err.message : '';
+      const isMissingJob = /not found|404/i.test(msg);
+      const imageMeta =
+        selectedImage ?? (results as { image_metadata?: ImageMetadata } | null)?.image_metadata ?? null;
+      if (isMissingJob && results && imageMeta) {
+        try {
+          const recomputed = await computeStatelessRiskGrid(
+            {
+              image_metadata: imageMeta as unknown as Record<string, unknown>,
+              detections: results.detections,
+              threshold_profile: payload.threshold_profile,
+              thresholds: payload.thresholds,
+            },
+            getApiBaseUrl(),
+          );
+          setOverrideGrid(recomputed.risk_grid);
+          setLandingAdviceOverride(null);
+          setThresholdSuccess(true);
+          return;
+        } catch {
+          // Backend stateless route unreachable/older build: recompute cleanly from cached detections.
+        }
+      }
+      if (results && imageMeta) {
+        const localGrid = recomputeRiskGridLocally(
+          imageMeta,
+          results.detections as DetectionWithGeo[],
+          payload,
+          overrideGrid ?? results.risk_grid,
+        );
+        setOverrideGrid(localGrid);
+        setLandingAdviceOverride(null);
+        setThresholdSuccess(true);
+        return;
+      }
+      setThresholdError(msg || 'Failed to recalculate thresholds.');
     } finally {
       setIsUpdatingThresholds(false);
     }

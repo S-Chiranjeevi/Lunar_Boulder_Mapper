@@ -402,17 +402,17 @@ export function ThresholdControlsPanel({
                           {msg.recommendation.vehicle_type} · {msg.recommendation.ground_clearance_m.toFixed(2)}m CLR
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-1 text-[10.5px] font-mono">
-                        <div className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                      <div className="grid grid-cols-2 gap-1 text-[10px] font-mono">
+                        <div className="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 whitespace-nowrap truncate">
                           Safe ≤ {msg.recommendation.recommended_thresholds.caution_boulder_size_m.toFixed(2)} m
                         </div>
-                        <div className="px-2 py-1 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
+                        <div className="px-2 py-1 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300 whitespace-nowrap truncate">
                           Unsafe ≥ {msg.recommendation.recommended_thresholds.unsafe_boulder_size_m.toFixed(2)} m
                         </div>
-                        <div className="px-2 py-1 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">
+                        <div className="px-2 py-1 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300 whitespace-nowrap truncate">
                           Density ≤ {msg.recommendation.max_density_per_100m2.toFixed(1)}/100m²
                         </div>
-                        <div className="px-2 py-1 rounded bg-sky-500/10 border border-sky-500/25 text-sky-300">
+                        <div className="px-2 py-1 rounded bg-sky-500/10 border border-sky-500/25 text-sky-300 whitespace-nowrap truncate">
                           Conf ≥ {Math.round(msg.recommendation.recommended_thresholds.min_detection_confidence * 100)}%
                         </div>
                       </div>

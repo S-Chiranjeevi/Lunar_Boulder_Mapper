@@ -35,6 +35,7 @@ from .runner import JobRunner
 from .schemas import (
     CreateJobRequest,
     LandingAdvisoryRequest,
+    StatelessRiskGridRequest,
     ThresholdRecommendRequest,
     ThresholdUpdateRequest,
     build_units_summary,
@@ -377,6 +378,21 @@ def create_app(
             "units": build_units_summary(coord_frame),
             "threshold_config": updated_job["threshold_config"],
             "risk_grid": updated_job["risk_grid"],
+            "recalculated_without_detection": True,
+            "screening_only": True,
+        }
+
+    @app.post("/api/v1/risk-grid", include_in_schema=False)
+    @app.post("/api/risk-grid")
+    def compute_stateless_risk_grid(request: StatelessRiskGridRequest) -> dict[str, Any]:
+        computed = runner.compute_stateless_risk_grid(request)
+        coord_frame = computed["risk_grid"].get("coordinate_frame", "image_px")
+        return {
+            "image_id": computed["risk_grid"].get("image_id"),
+            "coordinate_frame": coord_frame,
+            "units": build_units_summary(coord_frame),
+            "threshold_config": computed["threshold_config"],
+            "risk_grid": computed["risk_grid"],
             "recalculated_without_detection": True,
             "screening_only": True,
         }
