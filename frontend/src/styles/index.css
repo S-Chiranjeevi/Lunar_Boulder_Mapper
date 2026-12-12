@@ -21,10 +21,16 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Scale rem typography & icons cleanly if a touch device renders in 640-1023px Desktop-site mode */
-  @media (pointer: coarse) and (min-width: 640px) and (max-width: 1023px) {
+  /* Scale rem typography & icons cleanly on mobile/portrait viewports (including Desktop-site mode) */
+  @media (max-width: 639px) {
     html {
-      font-size: 24px;
+      font-size: 18px;
+    }
+  }
+
+  @media (min-width: 640px) and (max-width: 1023px) and (orientation: portrait) {
+    html {
+      font-size: 28px;
     }
   }
 
