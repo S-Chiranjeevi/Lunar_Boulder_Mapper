@@ -636,7 +636,7 @@ export function TacticalDrawer({
                     type="number"
                     step="0.05"
                     value={gsdInput}
-                    onChange={(e) => onChangeGsdInput(e.target.value)}
+                    min={0.01} onChange={(e) => { const v = e.target.value; if (v === "") { onChangeGsdInput(""); return; } const n = Number(v); onChangeGsdInput(Number.isFinite(n) && n <= 0 ? "0.01" : v); }}
                     className="ms-input py-2 lg:py-1 px-2.5 lg:px-2 text-sm lg:text-xs font-mono"
                   />
                 </label>
