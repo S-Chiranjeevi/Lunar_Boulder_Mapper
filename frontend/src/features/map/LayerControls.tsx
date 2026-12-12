@@ -1,4 +1,4 @@
-import { Layers, Route, SlidersHorizontal } from 'lucide-react';
+import { Flame, Layers, Route, SlidersHorizontal, Sun } from 'lucide-react';
 import type { RiskClass } from '../../app/types/contracts';
 import type { MapLayerState } from './types';
 
@@ -235,6 +235,90 @@ export function LayerControls({
             className="accent-[#10b981]"
           />
         </label>
+      </div>
+
+      {/* Polar Sun-Angle & Shadow-Sweep Simulator */}
+      <div className="ms-well p-2.5 flex flex-col gap-2.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="inline-flex items-center gap-1.5 text-[#efece3] font-medium">
+            <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Solar Illumination &amp; Shadow Sweep</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={layers.showShadowSweep}
+            onChange={(e) => onChange({ ...layers, showShadowSweep: e.target.checked })}
+            className="accent-[#d83933]"
+          />
+        </label>
+
+        {layers.showShadowSweep && (
+          <div className="flex flex-col gap-2 pt-1 border-t border-white/10 text-[11px] text-[#a8a498]">
+            <label className="flex flex-col gap-1">
+              <div className="flex items-center justify-between font-mono tabular-nums">
+                <span>Sun Elevation</span>
+                <span className="text-amber-300 font-semibold">{layers.sunElevationDeg}°</span>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={45}
+                step={1}
+                value={layers.sunElevationDeg}
+                onChange={(e) =>
+                  onChange({ ...layers, sunElevationDeg: Number(e.target.value) })
+                }
+                className="w-full accent-[#d83933]"
+              />
+              <div className="flex justify-between font-mono text-[9px] text-[#737067]">
+                <span>5° Polar</span>
+                <span>15°</span>
+                <span>45°</span>
+              </div>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <div className="flex items-center justify-between font-mono tabular-nums">
+                <span>Sun Azimuth</span>
+                <span className="text-sky-300 font-semibold">{layers.sunAzimuthDeg}°</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={360}
+                step={5}
+                value={layers.sunAzimuthDeg}
+                onChange={(e) =>
+                  onChange({ ...layers, sunAzimuthDeg: Number(e.target.value) })
+                }
+                className="w-full accent-[#d83933]"
+              />
+            </label>
+          </div>
+        )}
+      </div>
+
+      {/* Ejecta / Rockfall Density Heatmap */}
+      <div className="ms-well p-2.5 flex flex-col gap-1.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="inline-flex items-center gap-1.5 text-[#efece3] font-medium">
+            <Flame className="w-3.5 h-3.5 text-[#d83933] shrink-0" />
+            <span>Ejecta / Rockfall Density</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={layers.showRockfallDensity}
+            onChange={(e) => onChange({ ...layers, showRockfallDensity: e.target.checked })}
+            className="accent-[#d83933]"
+          />
+        </label>
+        {layers.showRockfallDensity && (
+          <div className="flex items-center justify-between font-mono text-[9.5px] text-[#a8a498] pt-1">
+            <span className="text-sky-300">LOW</span>
+            <span className="h-1.5 flex-1 mx-2 rounded-full bg-gradient-to-r from-[#38bdf8] via-[#f59e0b] to-[#d83933]" />
+            <span className="text-[#ff8b86]">HIGH</span>
+          </div>
+        )}
       </div>
 
       {/* Point-to-Point Traverse Planner Toggle */}

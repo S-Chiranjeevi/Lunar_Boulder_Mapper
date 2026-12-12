@@ -138,6 +138,10 @@ export function AnalysisMapViewer({
     showGraticule: false,
     showLandingZones: true,
     showSafeZones: false,
+    showShadowSweep: false,
+    sunElevationDeg: 15,
+    sunAzimuthDeg: 135,
+    showRockfallDensity: false,
     visibleRiskClasses: {
       safe: true,
       caution: true,

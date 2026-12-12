@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  computeBoulderCsfdStats,
   InspectionPanel,
   LandingAdvisorPanel,
   LayerControls,
@@ -301,6 +302,79 @@ export function TacticalDrawer({
             <p className="text-[11px] text-slate-400 leading-relaxed border-t border-white/10 pt-2.5">
               {activeRegionDescription}
             </p>
+
+            {/* Boulder Size-Frequency Distribution (CSFD) Summary */}
+            {results && filteredDetections.length > 0 && (() => {
+              const csfd = computeBoulderCsfdStats(filteredDetections, selectedImage);
+              const maxBin = Math.max(
+                1,
+                csfd.bins.lt05,
+                csfd.bins.b05_10,
+                csfd.bins.b10_20,
+                csfd.bins.gt20,
+              );
+              const binItems = [
+                { label: '<0.5m', count: csfd.bins.lt05, color: 'bg-emerald-400' },
+                { label: '0.5–1m', count: csfd.bins.b05_10, color: 'bg-amber-400' },
+                { label: '1–2m', count: csfd.bins.b10_20, color: 'bg-orange-500' },
+                { label: '>2.0m', count: csfd.bins.gt20, color: 'bg-[#d83933]' },
+              ];
+              return (
+                <div className="rounded-[4px] bg-black/50 border border-white/15 p-2.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-300">
+                      Boulder Size-Frequency (CSFD)
+                    </span>
+                    <span className="font-mono text-[9.5px] text-slate-400 tabular-nums">
+                      n={csfd.totalCount}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5 items-end">
+                    {binItems.map((b) => (
+                      <div key={b.label} className="flex flex-col items-center gap-1">
+                        <span className="font-mono text-[10px] font-semibold text-white tabular-nums">
+                          {b.count}
+                        </span>
+                        <div className="w-full h-7 rounded-[2px] bg-white/5 flex items-end overflow-hidden p-0.5">
+                          <div
+                            className={`w-full rounded-[1px] ${b.color}`}
+                            style={{
+                              height: `${b.count === 0 ? 6 : Math.max(18, Math.round((b.count / maxBin) * 100))}%`,
+                              opacity: b.count === 0 ? 0.25 : 0.95,
+                            }}
+                          />
+                        </div>
+                        <span className="font-mono text-[9px] text-slate-400">{b.label}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10 font-mono text-[10px] tabular-nums">
+                    <span className="text-slate-400">
+                      Spacing:{' '}
+                      <strong className="text-slate-200">
+                        {csfd.meanSpacingM !== null ? `${csfd.meanSpacingM.toFixed(1)} m` : '—'}
+                      </strong>
+                    </span>
+                    <span className="text-slate-400">
+                      Cluster:{' '}
+                      <strong
+                        className={
+                          csfd.clusteringLabel === 'CLUSTERED'
+                            ? 'text-[#ff8b86]'
+                            : 'text-sky-300'
+                        }
+                      >
+                        {csfd.clusteringIndex !== null
+                          ? `${csfd.clusteringIndex.toFixed(2)} (${csfd.clusteringLabel})`
+                          : 'N/A'}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Autonomous Safe-Landing Zone Recommender Quick-Jump Cards */}
             {safeTerrainPct !== null && safeTerrainPct < 50 && recommendedZones.length > 0 && (
