@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
-  Compass,
   Download,
   Globe,
   Map as MapIcon,
@@ -1194,9 +1193,9 @@ export function App() {
   };
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#070d19] text-[#f1f5f9] select-none">
+    <div className="moonsafe-space min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#060818] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar */}
-      <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0a1222]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
+      <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-1.5 min-w-0">
           <button
             type="button"
@@ -1211,7 +1210,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setViewMode('3d_orbit')}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700/70 bg-[#0c162b] px-3 py-2 text-sm text-slate-200 transition-colors hover:border-sky-400/50 hover:text-white"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700/70 bg-[#151f3b] px-3 py-2 text-sm text-slate-200 transition-colors hover:border-sky-400/50 hover:text-white"
             >
               <ChevronDown className="h-4 w-4 rotate-90 text-sky-400" />
               <span>Exit Rover Guard</span>
@@ -1221,7 +1220,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-2 lg:gap-1.5 px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#0c162b] border border-slate-700/70 text-base lg:text-xs text-slate-100 lg:text-slate-300 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 lg:gap-1.5 px-3.5 py-2.5 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#151f3b] border border-slate-700/70 text-base lg:text-xs text-slate-100 lg:text-slate-300 hover:border-sky-400/50 hover:text-white cursor-pointer shrink-0"
             aria-label="Search scenes"
           >
             <Search className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400" />
@@ -1254,7 +1253,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setApiModalOpen(true)}
-            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#0c162b] border border-slate-700/70 text-sm lg:text-[11px] font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
+            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#151f3b] border border-slate-700/70 text-sm lg:text-[11px] font-mono cursor-pointer hover:border-sky-400/50 whitespace-nowrap"
           >
             <span className="hidden sm:inline text-slate-300 lg:text-slate-400">API</span>
             <span
@@ -1278,7 +1277,7 @@ export function App() {
             onClick={handleExportGeoJson}
             disabled={!results && !selectedImage}
             aria-label="Export GeoJSON"
-            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#0c162b] border border-slate-700/70 text-sm lg:text-xs font-medium lg:font-normal text-slate-100 lg:text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1 rounded-xl lg:rounded-lg bg-[#151f3b] border border-slate-700/70 text-sm lg:text-xs font-medium lg:font-normal text-slate-100 lg:text-slate-200 hover:border-sky-400/50 disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400" />
             <span className="hidden lg:inline">Export GeoJSON</span>
@@ -1287,7 +1286,7 @@ export function App() {
       </header>
 
       {viewMode !== 'rover_monitor' && (
-        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#081020]/90 px-3 py-2">
+        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#101832]/90 px-3 py-2">
           <TelemetrySceneBar
             sceneTitle={sceneTitle}
             selectedImage={selectedImage}
@@ -1298,13 +1297,13 @@ export function App() {
             onSelectViewMode={handleSelectViewMode}
             variant="desktop"
             showSceneCycle={false}
-            showModeTabs={false}
+            showModeTabs
           />
         </div>
       )}
 
       {/* Mobile Docked Scene and View Controls (< lg) */}
-      <div className="lg:hidden shrink-0 border-b border-slate-800/80 bg-[#081020]/95 px-2.5 py-2 flex flex-col gap-1.5 z-30">
+      <div className="lg:hidden shrink-0 border-b border-slate-800/80 bg-[#101832]/95 px-2.5 py-2 flex flex-col gap-1.5 z-30">
         <TelemetrySceneBar
           sceneTitle={sceneTitle}
           selectedImage={selectedImage}
@@ -1320,7 +1319,7 @@ export function App() {
       {/* Main Full-Viewport Orbital / Map Stage + Scrollable Mobile HUD */}
       <div className="relative flex-1 flex flex-col lg:min-h-0 w-full">
         <main
-          className={`relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
+          className={`moonsafe-space-stage relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
             viewMode === 'rover_monitor'
               ? 'min-h-[70dvh] h-auto overflow-hidden'
               : (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
@@ -1497,7 +1496,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setRailVisible(true)}
-            className="absolute top-3 left-3 z-20 bg-[#111317]/95 border border-[#d83933]/60 rounded-lg px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
+            className="absolute top-3 left-3 z-20 bg-[#11182e]/95 border border-[#d83933]/60 rounded-lg px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
           >
             Open workspace panel
           </button>
@@ -1508,23 +1507,19 @@ export function App() {
         {railVisible && viewMode !== 'rover_monitor' && (
           <TacticalDrawer
             hudTab={hudTab}
-            viewMode={viewMode}
-            onSelectViewMode={handleSelectViewMode}
             onChangeHudTab={setHudTab}
             inspectorSubTab={inspectorSubTab}
             onChangeInspectorSubTab={setInspectorSubTab}
             onCollapse={() => setRailVisible(false)}
-            viewMode={viewMode}
-            onSelectViewMode={handleSelectViewMode}
             onOpen2DMap={() => {
               setViewMode('2d_map');
               setFitSignal((n) => n + 1);
             }}
-            onOpenOrbit={() => setViewMode('3d_orbit')}
             sceneTitle={sceneTitle}
             sceneProduct={sceneProduct}
             gsdDisplay={gsdDisplay}
             selectedProfile={selectedProfile}
+            onChangeProfile={setSelectedProfile}
             images={images}
             selectedImage={selectedImage}
             selectedImageId={selectedImageId}
@@ -1533,6 +1528,8 @@ export function App() {
             sampleRegions={ORBITAL_SAMPLE_REGIONS}
             onSelectScene={handleSelectScene}
             onRefreshWorkspace={() => void refreshWorkspace()}
+            onOpenSearch={() => setSearchOpen(true)}
+            onExportGeoJson={handleExportGeoJson}
             jobIsRunning={jobIsRunning}
             activeJob={activeJob}
             scanElapsedSec={scanElapsedSec}
@@ -1632,7 +1629,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-[6px] border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 bg-[#111317]/95 ${
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[650] max-w-[calc(100vw-2rem)] rounded-[6px] border px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3 bg-[#11182e]/95 ${
             landingVerdict.tone === 'emerald'
               ? 'border-emerald-400/60 text-emerald-100'
               : landingVerdict.tone === 'amber'
@@ -1709,7 +1706,7 @@ export function App() {
           onClick={() => setSearchOpen(false)}
         >
           <div
-            className="bg-[#111317] rounded-[6px] w-full max-w-md border border-white/20 p-3 flex flex-col gap-2 shadow-2xl"
+            className="bg-[#11182e] rounded-[6px] w-full max-w-md border border-white/20 p-3 flex flex-col gap-2 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2 border-b border-white/10 pb-2">
