@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -15,36 +14,6 @@ from .exceptions import DetectorDependencyError, DetectorError, MissingWeightsEr
 from .slicing import generate_tile_windows, merge_tile_detections
 
 TilePredictorFn = Callable[[np.ndarray, DetectorConfig], Sequence[Mapping[str, Any]]]
-
-MAX_INFERENCE_EDGE_PX = 1024
-
-_MODEL_CACHE_LOCK = threading.Lock()
-_YOLO_MODEL_CACHE: dict[str, Any] = {}
-_SAHI_MODEL_CACHE: dict[tuple[str, str, int], Any] = {}
-
-
-def _resize_rgb_for_inference(
-    image_rgb: np.ndarray,
-    *,
-    max_edge: int = MAX_INFERENCE_EDGE_PX,
-) -> tuple[np.ndarray, float, float]:
-    """Downscale oversized RGB rasters so max(width, height) <= max_edge.
-
-    Returns ``(resized_rgb, inv_scale_x, inv_scale_y)`` to map boxes back to original pixels.
-    """
-    orig_h, orig_w = image_rgb.shape[:2]
-    longest = max(orig_h, orig_w)
-    if longest <= max_edge or longest <= 0:
-        return (image_rgb, 1.0, 1.0)
-
-    scale = float(max_edge) / float(longest)
-    new_w = max(1, int(round(orig_w * scale)))
-    new_h = max(1, int(round(orig_h * scale)))
-    resized = np.asarray(
-        Image.fromarray(image_rgb).resize((new_w, new_h), Image.Resampling.BILINEAR),
-        dtype=np.uint8,
-    )
-    return (resized, float(orig_w) / float(new_w), float(orig_h) / float(new_h))
 
 
 def _has_package(name: str) -> bool:
@@ -99,43 +68,38 @@ def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
 
 
 class _UltralyticsTilePredictor:
-    """Lazy, cached wrapper around PyTorch + Ultralytics YOLO for tile prediction."""
+    """Lazy wrapper around PyTorch + Ultralytics YOLO for tile prediction."""
 
     def __init__(self, weights_path: Path) -> None:
         self._weights_path = weights_path
+        self._model: Any | None = None
 
     def _load(self) -> Any:
-        key = str(self._weights_path.resolve())
-        with _MODEL_CACHE_LOCK:
-            cached = _YOLO_MODEL_CACHE.get(key)
-            if cached is not None:
-                return cached
-            if not _has_package("torch") or not _has_package("ultralytics"):
-                raise DetectorDependencyError(
-                    "PyTorch ('torch') and 'ultralytics' are required for YOLO inference."
-                )
-            from ultralytics import YOLO  # type: ignore[import-not-found]
+        if self._model is not None:
+            return self._model
+        if not _has_package("torch") or not _has_package("ultralytics"):
+            raise DetectorDependencyError(
+                "PyTorch ('torch') and 'ultralytics' are required for YOLO inference."
+            )
+        from ultralytics import YOLO  # type: ignore[import-not-found]
 
-            model = YOLO(str(self._weights_path))
-            _YOLO_MODEL_CACHE[key] = model
-            return model
+        self._model = YOLO(str(self._weights_path))
+        return self._model
 
     def __call__(self, tile_rgb: np.ndarray, config: DetectorConfig) -> list[dict[str, Any]]:
-        import torch  # type: ignore[import-not-found]
-
         model = self._load()
         kwargs: dict[str, Any] = {
             "imgsz": config.image_size,
             "conf": config.confidence_threshold,
             "iou": config.iou_threshold,
+            "max_det": config.per_tile_max_detections,
             "classes": [config.boulder_class_id],
             "verbose": False,
         }
         if config.device is not None:
             kwargs["device"] = config.device
 
-        with torch.inference_mode():
-            results = model.predict(source=tile_rgb, **kwargs)
+        results = model.predict(source=tile_rgb, **kwargs)
         preds: list[dict[str, Any]] = []
         for result in results:
             boxes = getattr(result, "boxes", None)
@@ -148,41 +112,6 @@ class _UltralyticsTilePredictor:
         return preds
 
 
-def _get_cached_sahi_model(weights_path: Path, device: str, image_size: int, confidence_threshold: float) -> Any:
-    from sahi import AutoDetectionModel  # type: ignore[import-not-found]
-
-    key = (str(weights_path.resolve()), device, image_size)
-    with _MODEL_CACHE_LOCK:
-        model = _SAHI_MODEL_CACHE.get(key)
-        if model is None:
-            model = AutoDetectionModel.from_pretrained(
-                model_type="ultralytics",
-                model_path=str(weights_path),
-                confidence_threshold=confidence_threshold,
-                device=device,
-                image_size=image_size,
-            )
-            _SAHI_MODEL_CACHE[key] = model
-        else:
-            model.confidence_threshold = confidence_threshold
-        return model
-
-
-def warmup_sahi_model(
-    weights_path: str | Path,
-    *,
-    device: str = "cpu",
-    image_size: int = 640,
-    confidence_threshold: float = 0.25,
-) -> bool:
-    """Preload and globally cache the YOLO/SAHI AutoDetectionModel at server startup."""
-    path = Path(weights_path)
-    if not path.is_file() or not _has_package("torch") or not _has_package("ultralytics") or not _has_package("sahi"):
-        return False
-    _get_cached_sahi_model(path, device, image_size, confidence_threshold)
-    return True
-
-
 def _run_sahi_inference(
     image_rgb: np.ndarray,
     config: DetectorConfig,
@@ -193,33 +122,29 @@ def _run_sahi_inference(
     if config.weights_path is None or not Path(config.weights_path).is_file():
         raise MissingWeightsError("Trained YOLO weights are required for SAHI inference.")
 
-    import torch  # type: ignore[import-not-found]
+    from sahi import AutoDetectionModel  # type: ignore[import-not-found]
     from sahi.predict import get_sliced_prediction  # type: ignore[import-not-found]
 
-    tile_dims = config.tile_dimensions or (640, 640)
-    device = config.device or "cpu"
-    detection_model = _get_cached_sahi_model(
-        Path(config.weights_path),
-        device,
-        config.image_size,
-        config.confidence_threshold,
+    tile_dims = config.tile_dimensions or (image_rgb.shape[1], image_rgb.shape[0])
+    detection_model = AutoDetectionModel.from_pretrained(
+        model_type="ultralytics",
+        model_path=str(config.weights_path),
+        confidence_threshold=config.confidence_threshold,
+        device=config.device or "cpu",
+        image_size=config.image_size,
     )
-    resized_rgb, inv_scale_x, inv_scale_y = _resize_rgb_for_inference(image_rgb, max_edge=MAX_INFERENCE_EDGE_PX)
-    with torch.inference_mode():
-        sahi_result = get_sliced_prediction(
-            image=resized_rgb,
-            detection_model=detection_model,
-            slice_width=tile_dims[0],
-            slice_height=tile_dims[1],
-            overlap_width_ratio=config.tile_overlap_ratio,
-            overlap_height_ratio=config.tile_overlap_ratio,
-            perform_standard_pred=False,
-            auto_slice_resolution=False,
-            postprocess_type="NMS",
-            postprocess_match_metric="IOS",
-            postprocess_match_threshold=config.merge_iou_threshold,
-            verbose=0,
-        )
+    sahi_result = get_sliced_prediction(
+        image=image_rgb,
+        detection_model=detection_model,
+        slice_width=tile_dims[0],
+        slice_height=tile_dims[1],
+        overlap_width_ratio=config.tile_overlap_ratio,
+        overlap_height_ratio=config.tile_overlap_ratio,
+        postprocess_type="NMS",
+        postprocess_match_metric="IOS",
+        postprocess_match_threshold=config.merge_iou_threshold,
+        verbose=0,
+    )
     raw: list[dict[str, Any]] = []
     for pred in sahi_result.object_prediction_list:
         if pred.category.id != config.boulder_class_id:
@@ -227,12 +152,7 @@ def _run_sahi_inference(
         x1, y1, x2, y2 = pred.bbox.to_xyxy()
         raw.append(
             {
-                "bbox_px": [
-                    float(x1) * inv_scale_x,
-                    float(y1) * inv_scale_y,
-                    float(x2) * inv_scale_x,
-                    float(y2) * inv_scale_y,
-                ],
+                "bbox_px": [float(x1), float(y1), float(x2), float(y2)],
                 "confidence": float(pred.score.value),
             }
         )

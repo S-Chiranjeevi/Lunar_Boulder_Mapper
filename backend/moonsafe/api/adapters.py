@@ -9,15 +9,15 @@ from __future__ import annotations
 import importlib
 import inspect
 from pathlib import Path
-import sys
 from typing import Any, Mapping, Protocol, Sequence
 
 from moonsafe.geo import GeoConfig, GeoTransformError, process_detections
 from moonsafe.ingest import ImageIngestionError, load_image_metadata
 
 from .errors import (
+    GeminiAdvisorError,
+    GeminiNotConfiguredError,
     MissingModelWeightsError,
-    MoonSafeAPIError,
     RiskModuleUnavailableError,
     UnsupportedImageryError,
 )
@@ -83,17 +83,9 @@ class IngestModuleAdapter:
         manifest_path: Path | None = None,
         *,
         metadata: Mapping[str, Any] | None = None,
-        default_gsd: float | None = None,
-        default_coverage: str = "missing",
     ) -> dict[str, Any]:
         try:
-            return load_image_metadata(
-                image_path,
-                manifest_path=manifest_path,
-                metadata=metadata,
-                default_gsd=default_gsd,
-                default_coverage=default_coverage,
-            )
+            return load_image_metadata(image_path, manifest_path=manifest_path, metadata=metadata)
         except ImageIngestionError as exc:
             raise UnsupportedImageryError(str(exc)) from exc
 
@@ -133,25 +125,14 @@ class DefaultDetectorAdapter:
     def __init__(self, weights_path: str | Path | None = None) -> None:
         self._weights_path = Path(weights_path) if weights_path is not None else None
 
-    def _ensure_repo_on_path(self) -> None:
-        repo_root = Path(__file__).resolve().parents[3]
-        if str(repo_root) not in sys.path:
-            sys.path.insert(0, str(repo_root))
-
     def _find_detector_callable(self) -> Any | None:
-        self._ensure_repo_on_path()
         return _resolve_callable(
-            ("moonsafe.detect", "moonsafe.detector", "moonsafe.detect.detector", "ml.detector.inference"),
+            ("moonsafe.detect", "moonsafe.detector", "moonsafe.detect.detector"),
             ("detect_boulders", "run_detection", "detect"),
         )
 
     def check_available(self) -> None:
-        if self._weights_path is None:
-            raise MissingModelWeightsError(
-                "MOONSAFE_WEIGHTS_PATH is not configured; set it to a trained YOLO weights (.pt) file before running detection.",
-                details={"weights_path": None},
-            )
-        if not self._weights_path.is_file():
+        if self._weights_path is not None and not self._weights_path.is_file():
             raise MissingModelWeightsError(
                 f"Configured detector weights file does not exist: {self._weights_path}",
                 details={"weights_path": str(self._weights_path)},
@@ -160,24 +141,14 @@ class DefaultDetectorAdapter:
         if detect_fn is None:
             raise MissingModelWeightsError(
                 "Boulder detector module/weights are not available; install trained YOLO weights before running detection.",
-                details={"weights_path": str(self._weights_path)},
+                details={"weights_path": str(self._weights_path) if self._weights_path else None},
             )
-        check_fn = _resolve_callable(("moonsafe.detect",), ("check_detector_ready",))
-        if check_fn is not None:
-            diag = check_fn(self._weights_path)
-            if not diag.get("available"):
-                raise MissingModelWeightsError(
-                    diag.get("reason") or "YOLO detector dependencies or weights are unavailable.",
-                    details=diag,
-                )
-
-    def warmup(self) -> None:
-        if self._weights_path is None or not self._weights_path.is_file():
-            return
-        self._ensure_repo_on_path()
-        warmup_fn = _resolve_callable(("moonsafe.detect",), ("warmup_detector",))
-        if warmup_fn is not None:
-            warmup_fn(self._weights_path)
+        sig = inspect.signature(detect_fn)
+        if "weights_path" in sig.parameters and self._weights_path is None:
+            raise MissingModelWeightsError(
+                "MOONSAFE_WEIGHTS_PATH is not configured; set MOONSAFE_WEIGHTS_PATH to trained YOLO weights before running detection.",
+                details={"weights_path": None},
+            )
 
     def detect(
         self,
@@ -201,15 +172,6 @@ class DefaultDetectorAdapter:
             return detect_fn(image_path, **kwargs)
         except FileNotFoundError as exc:
             raise MissingModelWeightsError(f"Model weights not found: {exc}") from exc
-        except Exception as exc:
-            if isinstance(exc, MoonSafeAPIError):
-                raise
-            raise MoonSafeAPIError(
-                "detector_execution_failed",
-                f"Boulder detector failed: {exc}",
-                status_code=503,
-                details={"exception_type": type(exc).__name__},
-            ) from exc
 
 
 class DefaultRiskGridAdapter:
@@ -241,3 +203,72 @@ class DefaultRiskGridAdapter:
         else:
             result = risk_fn(image_metadata, detections, threshold_config)
         return dict(result)
+
+
+class LandingAdvisorPort(Protocol):
+    """Jointly scores safe landing zones using ML detections + Gemini Vision."""
+
+    def advise_landing(
+        self,
+        image_path: Path,
+        image_metadata: Mapping[str, Any],
+        detections: Sequence[Mapping[str, Any]],
+        risk_grid: Mapping[str, Any] | None,
+        *,
+        threshold_config: Mapping[str, Any] | None = None,
+        pad_diameter: float = 25.0,
+        unit: str = "m",
+        num_candidates: int = 4,
+        ml_weight: float = 0.55,
+        gemini_api_key: str | None = None,
+        gemini_model: str | None = None,
+    ) -> dict[str, Any]: ...
+
+
+class DefaultLandingAdvisorAdapter:
+    """Delegates joint ML + Gemini landing screening to ``moonsafe.landing``."""
+
+    def advise_landing(
+        self,
+        image_path: Path,
+        image_metadata: Mapping[str, Any],
+        detections: Sequence[Mapping[str, Any]],
+        risk_grid: Mapping[str, Any] | None,
+        *,
+        threshold_config: Mapping[str, Any] | None = None,
+        pad_diameter: float = 25.0,
+        unit: str = "m",
+        num_candidates: int = 4,
+        ml_weight: float = 0.55,
+        gemini_api_key: str | None = None,
+        gemini_model: str | None = None,
+    ) -> dict[str, Any]:
+        from moonsafe.landing import (
+            GeminiAdvisorError as LandingAdvisorError,
+            GeminiNotConfiguredError as LandingNotConfiguredError,
+            analyze_joint_landing_zones,
+        )
+
+        try:
+            return analyze_joint_landing_zones(
+                image_path=str(image_path),
+                image_metadata=image_metadata,
+                detections=detections,
+                risk_grid=risk_grid,
+                threshold_config=threshold_config,
+                pad_diameter=pad_diameter,
+                unit=unit,
+                num_candidates=num_candidates,
+                ml_weight=ml_weight,
+                gemini_api_key=gemini_api_key,
+                gemini_model=gemini_model,
+            )
+        except LandingNotConfiguredError as exc:
+            raise GeminiNotConfiguredError(str(exc)) from exc
+        except LandingAdvisorError as exc:
+            status = 401 if exc.upstream_status in {401, 403} else 502
+            raise GeminiAdvisorError(
+                str(exc),
+                status_code=status,
+                details={"upstream_status": exc.upstream_status},
+            ) from exc

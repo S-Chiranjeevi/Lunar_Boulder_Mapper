@@ -1,0 +1,72 @@
+{
+  "status": "completed",
+  "created_utc": "2026-12-09T19:15:38.155782+00:00",
+  "purpose": "prototype boulder detection; screening aid, not safety validation",
+  "source_dataset": "BOULDERING, Zenodo 14250874, DOI 10.5281/zenodo.14250874",
+  "source_license": "CC-BY-4.0",
+  "model_version": "lunar-boulder-yolov8n-50pct-2ep-init-moonsafe-prototype",
+  "ultralytics_version": "8.4.220",
+  "python_version": "3.14.3",
+  "device": "cpu",
+  "initial_weights": "D:\\MoonSafeTraining\\runs\\lunar-boulder-yolov8n-50pct-2ep-init.pt",
+  "best_weights_path": "D:\\MoonSafeTraining\\runs\\lunar-boulder-yolov8n-clean-100pct-640\\weights\\best.pt",
+  "training": {
+    "epochs_requested": 6,
+    "image_size_px": 640,
+    "batch_size": 16,
+    "seed": 42,
+    "workers": 0,
+    "training_fraction": 1.0,
+    "optimizer": "AdamW",
+    "learning_rate": 0.00035,
+    "warmup_epochs": 0.0,
+    "mosaic": 0.0,
+    "scale": 0.2,
+    "erasing": 0.0,
+    "max_det": 1000,
+    "close_mosaic_epochs": 0,
+    "train_images_available": 3255,
+    "train_images_used": 3255,
+    "validation_images": 702,
+    "test_images": 700,
+    "group_leakage_verified": true,
+    "split_counts": {
+      "train": {
+        "tile_count": 3255,
+        "box_count": 113023,
+        "unique_groups": 41,
+        "unique_observations": 41
+      },
+      "val": {
+        "tile_count": 702,
+        "box_count": 20775,
+        "unique_groups": 8,
+        "unique_observations": 8
+      },
+      "test": {
+        "tile_count": 700,
+        "box_count": 17849,
+        "unique_groups": 7,
+        "unique_observations": 7
+      }
+    },
+    "data_yaml": "D:\\MoonSafeTraining\\data\\lunar-yolo\\dataset.yaml",
+    "training_run_dir": "D:\\MoonSafeTraining\\runs\\lunar-boulder-yolov8n-clean-100pct-640"
+  },
+  "evaluation": {
+    "split": "test",
+    "metrics": {
+      "metrics/precision(B)": 0.5143995494822393,
+      "metrics/recall(B)": 0.4439338750350238,
+      "metrics/mAP50(B)": 0.43091686492785874,
+      "metrics/mAP50-95(B)": 0.13729349847691158,
+      "fitness": 0.13729349847691158
+    },
+    "results_dir": "D:\\MoonSafeTraining\\runs\\lunar-boulder-yolov8n-clean-100pct-640-test"
+  },
+  "limitations": [
+    "Held-out source observations from one curated dataset; external validation is absent.",
+    "This report does not validate safety, geolocation, or physical boulder-size estimates.",
+    "BOULDERING labels and image selection reflect the source dataset curation."
+  ]
+}

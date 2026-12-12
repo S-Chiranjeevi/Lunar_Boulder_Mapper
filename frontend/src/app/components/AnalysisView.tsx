@@ -1,24 +1,11 @@
-import {
-  ArrowLeft,
-  Compass,
-  Info,
-  Loader2,
-  Map as MapIcon,
-  RefreshCw,
-} from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Download, Map as MapIcon } from 'lucide-react';
 import { AnalysisMapViewer } from '../../features/map';
-import { buildApiEndpoint, getImagePreviewUrl } from '../api/client';
-import type {
-  ImageMetadata,
-  JobResultsResponse,
-  JobStatusResponse,
-  RiskGrid,
-} from '../types/contracts';
-import { ModelCard } from './ModelCard';
+import { getApiBaseUrl, getImagePreviewUrl } from '../api/client';
+import type { ImageMetadata, JobResultsResponse, JobStatusResponse, RiskGrid } from '../types/contracts';
 
 interface AnalysisViewProps {
   selectedImage: ImageMetadata | null;
-  localPreviewUrl: string | null;
+  localPreviewUrl?: string;
   job: JobStatusResponse | null;
   results: JobResultsResponse | null;
   isLoadingResults: boolean;
@@ -26,6 +13,18 @@ interface AnalysisViewProps {
   onBackToWorkspace: () => void;
   onRetryResults: () => void;
   onRiskGridUpdated: (riskGrid: RiskGrid) => void;
+}
+
+function triggerDownload(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function AnalysisView({
@@ -41,37 +40,32 @@ export function AnalysisView({
 }: AnalysisViewProps) {
   if (!selectedImage && !job) {
     return (
-      <section className="ms-panel p-10 text-center flex flex-col items-center gap-3">
-        <MapIcon className="w-10 h-10 text-sky-400/80" />
-        <h2 className="text-lg font-semibold text-slate-100">No Image Selected for 2D Map</h2>
-        <p className="text-sm text-slate-400 max-w-lg leading-relaxed">
-          Upload or select an LRO LROC NAC image in the Workspace tab first. You can inspect a
-          local PNG/JPEG immediately in the 2D Leaflet map or run full boulder screening against the
-          FastAPI backend.
+      <section className="ms-panel p-8 text-center flex flex-col items-center gap-2.5">
+        <MapIcon className="w-6 h-6 text-[#737067]" />
+        <h2 className="text-sm font-semibold text-[#efece3]">No Scene Selected</h2>
+        <p className="text-xs text-[#a8a498] max-w-md">
+          Select or upload an LRO NAC image in the Workspace tab to open the 2D map viewer and
+          screening controls.
         </p>
-        <button type="button" onClick={onBackToWorkspace} className="ms-btn-primary mt-2">
-          <ArrowLeft className="w-4 h-4" />
-          <span>Go to Workspace</span>
+        <button type="button" onClick={onBackToWorkspace} className="ms-btn-primary mt-1">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Workspace</span>
         </button>
       </section>
     );
   }
 
   const imageId = selectedImage?.image_id ?? job?.image_id ?? '';
-  const activeMetadata: ImageMetadata = selectedImage ?? {
-    image_id: imageId,
-    source_image_id: imageId,
-    width_px: 1000,
-    height_px: 1000,
-    gsd_x_m_per_px: null,
-    gsd_y_m_per_px: null,
-    coverage: 'missing',
-    coordinate_frame: results?.risk_grid.coordinate_frame ?? 'image_px',
-    image_to_lunar: null,
-  };
-
-  const previewUrl = localPreviewUrl ?? getImagePreviewUrl(imageId);
-  const apiBaseUrl = buildApiEndpoint('/api');
+  const hasLunarTransform =
+    selectedImage?.coordinate_frame === 'lunar_local_m' && selectedImage?.image_to_lunar !== null;
+  const hasGroundScale =
+    selectedImage?.gsd_x_m_per_px !== null &&
+    selectedImage?.gsd_x_m_per_px !== undefined &&
+    selectedImage?.gsd_x_m_per_px > 0 &&
+    selectedImage?.gsd_y_m_per_px !== null &&
+    selectedImage?.gsd_y_m_per_px !== undefined &&
+    selectedImage?.gsd_y_m_per_px > 0;
+  const hasValidCoverage = selectedImage?.coverage === 'valid';
 
   const riskCounts = results
     ? results.risk_grid.cells.reduce(
@@ -83,136 +77,193 @@ export function AnalysisView({
       )
     : null;
 
+  const uncertaintyReasons: string[] = [];
+  if (localPreviewUrl) {
+    uncertaintyReasons.push(
+      'Local browser preview only — upload to FastAPI backend to run YOLO detection and RiskGrid scoring.',
+    );
+  }
+  if (selectedImage && !hasLunarTransform) {
+    uncertaintyReasons.push(
+      'No verified image_to_lunar transform (coordinates remain in image_px).',
+    );
+  }
+  if (results && selectedImage && (!hasGroundScale || !hasValidCoverage)) {
+    const missingParts = [
+      !hasGroundScale ? 'ground scale (GSD X/Y)' : '',
+      !hasValidCoverage ? `valid coverage (currently "${selectedImage.coverage}")` : '',
+    ].filter(Boolean);
+    uncertaintyReasons.push(
+      `Missing ${missingParts.join(' and ')} — risk cells stay uncertain.`,
+    );
+  }
+
+  function handleExportJson() {
+    if (!results) return;
+    const slug = (selectedImage?.source_image_id ?? imageId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const payload = {
+      screening_only: true,
+      exported_at: new Date().toISOString(),
+      image_metadata: selectedImage,
+      job_id: job?.job_id ?? results.job_id,
+      thresholds: results.thresholds ?? job?.thresholds,
+      detections: results.detections,
+      risk_grid: results.risk_grid,
+      landing_advice: results.landing_advice ?? null,
+    };
+    triggerDownload(
+      `moonsafe_${slug}_screening.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json',
+    );
+  }
+
+  function handleExportCsv() {
+    if (!results) return;
+    const slug = (selectedImage?.source_image_id ?? imageId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const header = [
+      'detection_id',
+      'confidence',
+      'x_min_px',
+      'y_min_px',
+      'x_max_px',
+      'y_max_px',
+      'estimated_size_m',
+      'size_uncertainty_m',
+      'frame',
+      'pos_x',
+      'pos_y',
+      'pos_uncertainty_m',
+      'model_version',
+    ].join(',');
+    const rows = results.detections.map((d) =>
+      [
+        d.detection_id,
+        d.confidence.toFixed(4),
+        d.bbox_px[0].toFixed(2),
+        d.bbox_px[1].toFixed(2),
+        d.bbox_px[2].toFixed(2),
+        d.bbox_px[3].toFixed(2),
+        d.estimated_size_m ?? '',
+        d.size_uncertainty_m ?? '',
+        d.position.frame,
+        d.position.x.toFixed(4),
+        d.position.y.toFixed(4),
+        d.position.uncertainty_m ?? '',
+        d.model_version,
+      ].join(','),
+    );
+    triggerDownload(`moonsafe_${slug}_detections.csv`, [header, ...rows].join('\n'), 'text/csv');
+  }
+
   return (
-    <div className="flex flex-col gap-4">
-      {/* Header action bar */}
-      <div className="ms-panel p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={onBackToWorkspace} className="ms-btn-secondary text-xs">
+    <div className="flex flex-col gap-3">
+      {/* Compact Context & Telemetry Bar */}
+      <div className="ms-panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBackToWorkspace}
+            className="ms-btn-secondary text-xs py-1 px-2.5"
+          >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Workspace</span>
+            <span>Workspace</span>
           </button>
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">
-              {activeMetadata.source_image_id}
+
+          <div className="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h2 className="text-sm font-semibold text-[#efece3] truncate">
+              {selectedImage?.source_image_id ?? imageId}
             </h2>
-            <p className="text-xs font-mono text-slate-400">
-              {activeMetadata.width_px} × {activeMetadata.height_px} px
-              {activeMetadata.gsd_x_m_per_px !== null
-                ? ` · ${activeMetadata.gsd_x_m_per_px} m/px`
-                : ' · GSD unscaled'}
-              {job ? ` · job: ${job.job_id}` : localPreviewUrl ? ' · local preview' : ''}
-            </p>
+            <span className="text-[11px] font-mono text-[#737067] tabular-nums">
+              {selectedImage
+                ? `${selectedImage.width_px.toLocaleString()} × ${selectedImage.height_px.toLocaleString()} px`
+                : 'Metadata unavailable'}
+            </span>
+            <span
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                hasLunarTransform
+                  ? 'text-[#65b995] border-[#5bb58b]/30 bg-[#5bb58b]/10'
+                  : 'text-[#b5a3d4] border-[#a48ec7]/30 bg-[#a48ec7]/10'
+              }`}
+            >
+              {hasLunarTransform ? 'lunar_local_m' : 'image_px'}
+            </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {results && riskCounts && (
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-              <span className="px-2 py-1 rounded bg-sky-950/60 border border-sky-500/30 text-sky-200">
-                {results.detections.length} detections
-              </span>
-              <span className="px-2 py-1 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-200">
-                safe {riskCounts.safe}
-              </span>
-              <span className="px-2 py-1 rounded bg-amber-950/60 border border-amber-500/30 text-amber-200">
-                caution {riskCounts.caution}
-              </span>
-              <span className="px-2 py-1 rounded bg-red-950/60 border border-red-500/30 text-red-200">
-                unsafe {riskCounts.unsafe}
-              </span>
-              <span className="px-2 py-1 rounded bg-purple-950/60 border border-purple-500/30 text-purple-200">
-                uncertain {riskCounts.uncertain}
-              </span>
+        {/* Inline Tabular Telemetry Counters + Export */}
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+          <span className="text-[#efece3]">
+            <span className="text-[#737067] mr-1">Detections</span>
+            {results ? results.detections.length : '—'}
+          </span>
+          <span className="text-[#eb9d94]">
+            <span className="text-[#737067] mr-1">Unsafe</span>
+            {riskCounts ? riskCounts.unsafe : '—'}
+          </span>
+          <span className="text-[#e3b35c]">
+            <span className="text-[#737067] mr-1">Caution</span>
+            {riskCounts ? riskCounts.caution : '—'}
+          </span>
+          <span className="text-[#65b995]">
+            <span className="text-[#737067] mr-1">Safe</span>
+            {riskCounts ? riskCounts.safe : '—'}
+          </span>
+          <span className="text-[#b5a3d4]">
+            <span className="text-[#737067] mr-1">Uncertain</span>
+            {riskCounts ? riskCounts.uncertain : '—'}
+          </span>
+
+          {results && (
+            <div className="flex items-center gap-1.5 border-l border-[var(--ms-border-subtle)] pl-3 font-sans">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="ms-btn-secondary text-[11px] py-1 px-2"
+                title="Download complete screening snapshot JSON"
+              >
+                <Download className="w-3 h-3" />
+                <span>JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="ms-btn-secondary text-[11px] py-1 px-2"
+                title="Download detections table CSV"
+              >
+                <Download className="w-3 h-3" />
+                <span>CSV</span>
+              </button>
             </div>
           )}
         </div>
       </div>
 
-      {/* Job progress / failure banners above the map */}
-      {job && (job.status === 'queued' || job.status === 'running') && (
-        <div className="text-xs text-sky-200 bg-sky-950/40 border border-sky-500/30 rounded-xl p-3 flex items-center gap-2.5">
-          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-          <span>
-            Screening job <code>{job.job_id}</code> is currently <strong>{job.status}</strong>.
-            Detections and RiskGrid layers will appear automatically when complete.
-          </span>
+      {/* Single Consolidated Epistemic Notice (only when needed) */}
+      {uncertaintyReasons.length > 0 && (
+        <div className="ms-panel border-[#a48ec7]/35 bg-[#1b1822] px-3.5 py-2 flex items-start gap-2 text-xs text-[#d6cbe8]">
+          <AlertTriangle className="w-3.5 h-3.5 text-[#a48ec7] shrink-0 mt-0.5" />
+          <span>{uncertaintyReasons.join(' ')}</span>
         </div>
       )}
 
-      {job && job.status === 'failed' && (
-        <div
-          role="alert"
-          className="text-xs text-red-200 bg-red-950/50 border border-red-500/40 rounded-xl p-3"
-        >
-          <strong>Screening Job Failed:</strong>{' '}
-          {typeof job.error === 'string'
-            ? job.error
-            : ((job.error as unknown as { message?: string } | null)?.message ??
-              'Unknown failure during screening.')}
+      {selectedImage ? (
+        <AnalysisMapViewer
+          imageMetadata={selectedImage}
+          job={job}
+          results={results}
+          isLoadingResults={isLoadingResults}
+          resultsError={resultsError}
+          onRetryResults={onRetryResults}
+          previewUrl={localPreviewUrl ?? getImagePreviewUrl(imageId)}
+          apiBaseUrl={getApiBaseUrl()}
+          onRiskGridUpdated={onRiskGridUpdated}
+        />
+      ) : (
+        <div className="ms-panel p-6 text-center text-xs text-[#a8a498]">
+          Scene metadata is no longer available in the registry. Return to Workspace to select an
+          image.
         </div>
-      )}
-
-      {job && job.status === 'completed' && isLoadingResults && (
-        <div className="text-xs text-slate-300 bg-[#0e131d] border border-slate-800 rounded-xl p-3 flex items-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-          <span>Loading detections and RiskGrid results…</span>
-        </div>
-      )}
-
-      {resultsError && (
-        <div
-          role="alert"
-          className="text-xs text-red-200 bg-red-950/50 border border-red-500/40 rounded-xl p-3 flex items-center justify-between gap-2"
-        >
-          <span>{resultsError}</span>
-          <button type="button" onClick={onRetryResults} className="ms-btn-secondary text-xs">
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry</span>
-          </button>
-        </div>
-      )}
-
-      {/* Primary Interactive 2D Leaflet Map + Layer/Threshold/Inspector Sidebar */}
-      <AnalysisMapViewer
-        imageMetadata={activeMetadata}
-        job={job}
-        results={results}
-        previewUrl={previewUrl}
-        apiBaseUrl={apiBaseUrl}
-        onRiskGridUpdated={onRiskGridUpdated}
-      />
-
-      {/* Experimental Detector Model Card & Exploratory Evaluation Context */}
-      <ModelCard
-        modelVersion={results?.model_version ?? job?.model_version}
-        detectionCount={results ? results.detections.length : null}
-        hasResults={Boolean(results)}
-      />
-
-      {/* Compact ImageMetadata & Provenance Footer */}
-      {selectedImage && (
-        <section className="ms-panel p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-2 text-slate-200 font-medium">
-            <Compass className="w-4 h-4 text-sky-400" />
-            <span>Scene Metadata</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-slate-300">
-            <span>id: {selectedImage.image_id}</span>
-            <span>coverage: {selectedImage.coverage}</span>
-            <span>frame: {selectedImage.coordinate_frame}</span>
-            <span>
-              GSD:{' '}
-              {selectedImage.gsd_x_m_per_px !== null && selectedImage.gsd_y_m_per_px !== null
-                ? `${selectedImage.gsd_x_m_per_px} × ${selectedImage.gsd_y_m_per_px} m/px`
-                : 'null'}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <Info className="w-3.5 h-3.5 text-sky-400" />
-            <span>Screening aid only; thresholds are unvalidated illustrative defaults.</span>
-          </div>
-        </section>
       )}
     </div>
   );

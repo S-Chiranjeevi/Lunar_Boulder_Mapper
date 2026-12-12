@@ -7,14 +7,62 @@ shape with `estimated_size_m`, `size_uncertainty_m`, and `position` left unset
 
 ## Status & Honesty
 
-- **No pre-trained weights or benchmark metrics are shipped or fabricated.**
-- `check_inference_availability(config)` reports missing weights or missing
-  `torch`/`ultralytics` packages clearly, and `BoulderDetector.detect(...)`
-  raises `MissingWeightsError` (subclass of `FileNotFoundError`) when trained
-  weights are absent.
+- **No fabricated model weights or benchmark metrics are emitted at runtime.**
+  When `weights_path` is unset or missing, `check_inference_availability(config)`
+  reports missing weights clearly and `BoulderDetector.detect(...)` raises
+  `MissingWeightsError` (subclass of `FileNotFoundError`) rather than emitting
+  synthetic boxes.
 - `prepare_training_plan(train_config)` and `train_boulder_detector(train_config)`
   validate real prepared YOLO `data.yaml` + `.txt` labels and raise
   `DatasetUnavailableError` if labels are missing.
+- `python -m ml.detector.train` trains a configured Ultralytics checkpoint and
+  evaluates the resulting best checkpoint on the prepared held-out `test`
+  split. It writes the measured Ultralytics metrics and run provenance to
+  `evaluation_report.json`; it does not infer physical size or lunar position.
+
+## Reproducible Prototype Run
+
+Install PyTorch for the target compute device and Ultralytics in the active
+Python environment, then prepare the lunar BOULDERING subset with
+`python -m ml.data.prepare_dataset` (see `ml/data/README.md`). For example:
+
+```powershell
+python -m ml.detector.train `
+  --dataset D:\data\moonsafe-yolo `
+  --project D:\runs\moonsafe `
+  --name lunar-boulder-prototype `
+  --weights yolov8n.pt `
+  --epochs 5 `
+  --fraction 0.1 `
+  --image-size 640 `
+  --batch 8 `
+  --device cpu `
+  --seed 42
+```
+
+The default training configuration uses lunar small-object settings
+(`mosaic=0.0`, `erasing=0.0`, `scale=0.2`, `flipud=0.5`, `fliplr=0.5`,
+`cos_lr=True`, `optimizer="AdamW"`, `max_detections=1000`) so median `6x6` px
+LRO NAC boulders are not shrunk below feature stride or randomly erased during
+training. Validation and held-out test splits remain complete. Review
+`evaluation_report.json`, per-epoch training logs, confusion matrix, and plots
+together. The reported test metrics are from grouped-out source observations in
+this dataset only; they do not establish generalization to unseen lighting
+regimes, mission safety, geographic accuracy, or physical boulder-size accuracy.
+
+### Recorded local runs
+
+- **Exploratory 10%-5ep baseline (`moonsafe-yolov8n-lunar-10pct-5ep.pt`)**:
+  5 epochs on 10% (326 train tiles), `mosaic=1.0`, `scale=0.5`, `erasing=0.4`.
+  Held-out test (700 tiles, 17,845 boxes, `imgsz=640`): precision `0.3032`,
+  recall `0.2924`, `mAP@0.5 = 0.1915`, `mAP@0.5:0.95 = 0.0539`.
+- **Upgraded 100% clean run (`models/moonsafe-yolov8n-lunar-100pct-v2.pt`)**:
+  trained across 100% of `lunar-yolo/train` (3,255 tiles across 41 observations)
+  with zero observation leakage and small-object hyperparameters. Held-out test
+  (700 tiles, `max_det=1000`): precision `0.5144`, recall `0.4439`,
+  `mAP@0.5 = 0.4309`, `mAP@0.5:0.95 = 0.1373` at `imgsz=640`; and precision
+  `0.5362`, recall `0.4857`, `mAP@0.5 = 0.4814`, `mAP@0.5:0.95 = 0.1577` at
+  `imgsz=800` (default tiled inference scale).
 
 ## Large-Image Sliced Inference & SAHI Evaluation
 

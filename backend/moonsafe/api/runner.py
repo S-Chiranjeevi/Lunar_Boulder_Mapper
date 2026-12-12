@@ -8,9 +8,20 @@ from typing import Any, Mapping
 
 from moonsafe.geo import GeoConfig
 
-from .adapters import DetectorPort, GeoMapperPort, RiskGridPort
+from .adapters import (
+    DefaultLandingAdvisorAdapter,
+    DetectorPort,
+    GeoMapperPort,
+    LandingAdvisorPort,
+    RiskGridPort,
+)
 from .errors import JobNotReadyError, MoonSafeAPIError, UnavailableGeoreferencingError
-from .schemas import CreateJobRequest, ThresholdUpdateRequest, resolve_threshold_config
+from .schemas import (
+    CreateJobRequest,
+    LandingAdvisoryRequest,
+    ThresholdUpdateRequest,
+    resolve_threshold_config,
+)
 from .storage import StorageBackend, StoredImage, utc_now_iso
 
 
@@ -72,6 +83,7 @@ class JobRunner:
         geo_mapper: GeoMapperPort,
         risk_calculator: RiskGridPort,
         *,
+        landing_advisor: LandingAdvisorPort | None = None,
         max_workers: int = 2,
         check_detector_on_submit: bool = True,
     ) -> None:
@@ -79,6 +91,7 @@ class JobRunner:
         self.detector = detector
         self.geo_mapper = geo_mapper
         self.risk_calculator = risk_calculator
+        self.landing_advisor: LandingAdvisorPort = landing_advisor or DefaultLandingAdvisorAdapter()
         self.check_detector_on_submit = check_detector_on_submit
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="moonsafe-job")
         self._futures: dict[str, Future[None]] = {}
@@ -86,7 +99,12 @@ class JobRunner:
     def shutdown(self, *, wait: bool = True) -> None:
         self._executor.shutdown(wait=wait)
 
-    def submit_job(self, request: CreateJobRequest) -> dict[str, Any]:
+    def submit_job(
+        self,
+        request: CreateJobRequest,
+        *,
+        header_api_key: str | None = None,
+    ) -> dict[str, Any]:
         image: StoredImage = self.store.get_image(request.image_id)
         metadata = image.metadata
 
@@ -105,9 +123,13 @@ class JobRunner:
         if self.check_detector_on_submit:
             self.detector.check_available()
 
-        detection_options = dict(request.detection_options)
-        if request.confidence_threshold is not None and "confidence_threshold" not in detection_options:
-            detection_options["confidence_threshold"] = request.confidence_threshold
+        # Keep BYOK API keys strictly in memory; never persist them inside job JSON.
+        memory_api_key = (
+            header_api_key.strip()
+            if isinstance(header_api_key, str) and header_api_key.strip()
+            else request.landing_options.gemini_api_key
+        )
+        landing_options_safe = request.landing_options.model_dump(exclude={"gemini_api_key"})
 
         job_id = f"job_{uuid.uuid4().hex[:12]}"
         created_at = utc_now_iso()
@@ -125,18 +147,68 @@ class JobRunner:
                 "model_localization_error_px": request.model_localization_error_px,
             },
             "require_georeferencing": request.require_georeferencing,
-            "detection_options": detection_options,
+            "detection_options": dict(request.detection_options),
+            "include_landing_advice": bool(request.include_landing_advice),
+            "landing_options": landing_options_safe,
             "detections": None,
             "risk_grid": None,
             "georeferencing_summary": None,
+            "landing_advice": None,
+            "landing_advice_error": None,
             "error": None,
             "screening_only": True,
         }
         self.store.create_job(job_record)
-        self._futures[job_id] = self._executor.submit(self._execute_job, job_id)
+        self._futures[job_id] = self._executor.submit(self._execute_job, job_id, memory_api_key)
         return self.store.get_job(job_id)
 
-    def _execute_job(self, job_id: str) -> None:
+    def _run_landing_consensus(
+        self,
+        job_id: str,
+        image: StoredImage,
+        detections: list[dict[str, Any]],
+        risk_grid: Mapping[str, Any] | None,
+        threshold_config: Mapping[str, Any] | None,
+        options: Mapping[str, Any],
+        gemini_api_key: str | None,
+    ) -> dict[str, Any]:
+        meta = image.metadata
+        gx = meta.get("gsd_x_m_per_px")
+        gy = meta.get("gsd_y_m_per_px")
+        gsd_valid = (
+            isinstance(gx, (int, float))
+            and isinstance(gy, (int, float))
+            and float(gx) > 0
+            and float(gy) > 0
+        )
+        pad_diameter = float(options.get("pad_diameter", 25.0))
+        unit = str(options.get("unit", "m"))
+        if unit == "m" and not gsd_valid:
+            min_dim = float(min(int(meta.get("width_px", 400)), int(meta.get("height_px", 400))))
+            pad_diameter = round(max(48.0, min(96.0, min_dim * 0.12)), 1)
+            unit = "px"
+
+        advice = self.landing_advisor.advise_landing(
+            image.image_path,
+            meta,
+            detections,
+            risk_grid,
+            threshold_config=threshold_config,
+            pad_diameter=pad_diameter,
+            unit=unit,
+            num_candidates=int(options.get("num_candidates", 4)),
+            ml_weight=float(options.get("ml_weight", 0.55)),
+            gemini_api_key=gemini_api_key,
+            gemini_model=options.get("gemini_model"),
+        )
+        return {
+            **advice,
+            "job_id": job_id,
+            "image_id": image.image_id,
+            "evaluated_at": utc_now_iso(),
+        }
+
+    def _execute_job(self, job_id: str, gemini_api_key: str | None = None) -> None:
         job = self.store.get_job(job_id)
         image = self.store.get_image(job["image_id"])
         metadata = image.metadata
@@ -175,6 +247,39 @@ class JobRunner:
             )
             risk_grid = _validate_risk_grid_shape(raw_grid, image.image_id, job["threshold_config"])
 
+            landing_advice: dict[str, Any] | None = None
+            landing_advice_error: dict[str, Any] | None = None
+            if job.get("include_landing_advice", True):
+                self.store.update_job(
+                    job_id,
+                    stage="landing_consensus",
+                    detections=detections,
+                    risk_grid=risk_grid,
+                    georeferencing_summary=georef_summary,
+                )
+                try:
+                    landing_advice = self._run_landing_consensus(
+                        job_id,
+                        image,
+                        detections,
+                        risk_grid,
+                        job["threshold_config"],
+                        job.get("landing_options") or {},
+                        gemini_api_key,
+                    )
+                except MoonSafeAPIError as advice_exc:
+                    landing_advice_error = {
+                        "code": advice_exc.code,
+                        "message": advice_exc.message,
+                        "details": advice_exc.details,
+                    }
+                except Exception as advice_exc:
+                    landing_advice_error = {
+                        "code": "gemini_advisor_failed",
+                        "message": str(advice_exc),
+                        "details": {"exception_type": type(advice_exc).__name__},
+                    }
+
             self.store.update_job(
                 job_id,
                 status="completed",
@@ -183,6 +288,8 @@ class JobRunner:
                 detections=detections,
                 risk_grid=risk_grid,
                 georeferencing_summary=georef_summary,
+                landing_advice=landing_advice,
+                landing_advice_error=landing_advice_error,
                 error=None,
             )
         except MoonSafeAPIError as exc:
@@ -226,9 +333,15 @@ class JobRunner:
             request.thresholds,
             base_config=job.get("threshold_config"),
         )
+        min_conf = updated_config.get("min_detection_confidence")
+        filtered_detections = (
+            [d for d in job["detections"] if float(d.get("confidence", 0.0)) >= float(min_conf)]
+            if isinstance(min_conf, (int, float))
+            else job["detections"]
+        )
         raw_grid = self.risk_calculator.compute_risk_grid(
             image.metadata,
-            job["detections"],
+            filtered_detections,
             threshold_config=updated_config,
         )
         risk_grid = _validate_risk_grid_shape(raw_grid, image.image_id, updated_config)
@@ -237,5 +350,50 @@ class JobRunner:
             job_id,
             threshold_config=updated_config,
             risk_grid=risk_grid,
+            landing_advice=None,
+            landing_advice_error=None,
             updated_at=utc_now_iso(),
         )
+
+    def evaluate_landing_advice(
+        self,
+        job_id: str,
+        request: LandingAdvisoryRequest,
+        *,
+        header_api_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Run joint ML + Gemini landing screening on a completed job."""
+        job = self.store.get_job(job_id)
+        if job["status"] == "failed":
+            err = job.get("error") or {}
+            raise MoonSafeAPIError(
+                err.get("code", "job_failed"),
+                err.get("message", f"Job {job_id!r} failed and cannot evaluate landing areas"),
+                status_code=422,
+                details=err.get("details"),
+            )
+        if job["status"] != "completed" or job.get("detections") is None:
+            raise JobNotReadyError(job_id, job["status"])
+
+        image = self.store.get_image(job["image_id"])
+        api_key = (
+            header_api_key.strip()
+            if isinstance(header_api_key, str) and header_api_key.strip()
+            else request.gemini_api_key
+        )
+        advice_record = self._run_landing_consensus(
+            job_id,
+            image,
+            job["detections"],
+            job.get("risk_grid"),
+            job.get("threshold_config"),
+            request.model_dump(exclude={"gemini_api_key"}),
+            api_key,
+        )
+        self.store.update_job(
+            job_id,
+            landing_advice=advice_record,
+            landing_advice_error=None,
+            updated_at=utc_now_iso(),
+        )
+        return advice_record

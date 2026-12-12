@@ -7,7 +7,10 @@ services:
       - "${API_PORT:-8000}:8000"
     environment:
       MOONSAFE_DATA_DIR: /data
-      MOONSAFE_WEIGHTS_PATH: ${MOONSAFE_WEIGHTS_PATH:-}
+      MOONSAFE_WEIGHTS_PATH: ${MOONSAFE_DOCKER_WEIGHTS_PATH:-/models/moonsafe-yolov8n-lunar-100pct-v2.pt}
+      MOONSAFE_CORS_ORIGINS: ${MOONSAFE_CORS_ORIGINS:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       PYTHONPATH: /app/backend:/app
     volumes:
       - ${MOONSAFE_HOST_DATA_DIR:-./.moonsafe_data}:/data

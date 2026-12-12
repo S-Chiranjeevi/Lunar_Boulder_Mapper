@@ -49,16 +49,26 @@ class ThresholdOverrides(BaseModel):
     caution_boulder_count: int | None = Field(default=None, ge=0)
     unsafe_boulder_count: int | None = Field(default=None, ge=0)
     min_valid_coverage: float | None = Field(default=None, ge=0.0, le=1.0)
-    min_cell_coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_detection_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class LandingAdvisoryRequest(BaseModel):
+    """Payload for joint ML + Gemini safe-landing-area consensus analysis."""
+
+    pad_diameter: float = Field(default=25.0, gt=0)
+    unit: Literal["m", "px"] = "m"
+    num_candidates: int = Field(default=4, ge=1, le=6)
+    ml_weight: float = Field(default=0.55, ge=0.1, le=0.9)
+    gemini_model: str | None = None
+    gemini_api_key: str | None = None
 
 
 class CreateJobRequest(BaseModel):
-    """Payload for starting a background detection/geospatial/risk-grid job."""
+    """Payload for starting a background detection/geospatial/risk-grid/landing job."""
 
     image_id: str = Field(min_length=1)
     threshold_profile: Literal["lander", "rover", "custom"] = "lander"
     thresholds: ThresholdOverrides | None = None
-    confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     size_method: Literal[
         "max_bbox_extent",
         "mean_bbox_extent",
@@ -68,6 +78,8 @@ class CreateJobRequest(BaseModel):
     model_localization_error_px: float | tuple[float, float] | None = None
     require_georeferencing: bool = False
     detection_options: dict[str, Any] = Field(default_factory=dict)
+    include_landing_advice: bool = True
+    landing_options: LandingAdvisoryRequest = Field(default_factory=LandingAdvisoryRequest)
 
 
 class ThresholdUpdateRequest(BaseModel):
@@ -102,9 +114,6 @@ def resolve_threshold_config(
         if isinstance(overrides, BaseModel)
         else {k: v for k, v in (overrides or {}).items() if v is not None}
     )
-    if "min_cell_coverage" in override_dict:
-        cell_cov = override_dict.pop("min_cell_coverage")
-        override_dict.setdefault("min_valid_coverage", cell_cov)
 
     if override_dict:
         config.update(override_dict)
@@ -147,13 +156,9 @@ def format_image_response(image_metadata: Mapping[str, Any], *, created_at: str 
     """Attach explicit units, preview link, and georef status to ImageMetadata."""
     coord_frame = image_metadata.get("coordinate_frame", "image_px")
     has_georef = coord_frame == "lunar_local_m" and image_metadata.get("image_to_lunar") is not None
-    gsd_x = image_metadata.get("gsd_x_m_per_px")
-    gsd_y = image_metadata.get("gsd_y_m_per_px")
-    resolution_m_per_px = gsd_x if gsd_x is not None else gsd_y
     payload = dict(image_metadata)
     payload.update(
         {
-            "resolution_m_per_px": resolution_m_per_px,
             "dimensions_units": "px",
             "gsd_units": "m/px",
             "georeferencing_available": has_georef,

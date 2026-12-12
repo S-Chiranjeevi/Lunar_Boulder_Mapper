@@ -1,0 +1,9 @@
+{
+  "image_id": "M168041107LR-sample",
+  "source_image_id": "M168041107LR",
+  "gsd_x_m_per_px": 0.5,
+  "gsd_y_m_per_px": 0.5,
+  "coverage": "valid",
+  "coordinate_frame": "image_px",
+  "image_to_lunar": null
+}

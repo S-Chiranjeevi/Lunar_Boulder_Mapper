@@ -21,7 +21,7 @@ ILLUSTRATIVE_PROFILES: dict[str, dict[str, Any]] = {
         "cell_size_units": "m",
         "caution_boulder_size_m": 0.5,
         "unsafe_boulder_size_m": 1.0,
-        "caution_boulder_count": 2,
+        "caution_boulder_count": 1,
         "unsafe_boulder_count": 3,
         "caution_density_per_100m2": None,
         "unsafe_density_per_100m2": None,
