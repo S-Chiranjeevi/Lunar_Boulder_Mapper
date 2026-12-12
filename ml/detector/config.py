@@ -31,6 +31,7 @@ class DetectorConfig:
     slicing_backend: SlicingBackend = "auto"
     max_detections: int = 10000
     per_tile_max_detections: int = 1000
+    max_inference_dim: int | None = None
     boulder_class_id: int = 0
     device: str | None = None
 
@@ -65,6 +66,8 @@ class DetectorConfig:
             raise ValueError("max_detections must be > 0")
         if self.per_tile_max_detections <= 0:
             raise ValueError("per_tile_max_detections must be > 0")
+        if self.max_inference_dim is not None and self.max_inference_dim <= 0:
+            raise ValueError("max_inference_dim must be > 0")
 
     @property
     def tile_dimensions(self) -> tuple[int, int] | None:

@@ -225,6 +225,29 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
         self.assertEqual(captured_kwargs["imgsz"], 800)
         self.assertEqual(captured_kwargs["conf"], 0.25)
 
+    def test_max_inference_dim_rescales_boxes_to_original_coords(self) -> None:
+        seen_shapes = []
+
+        def fake_predictor(tile_rgb, cfg):
+            seen_shapes.append(tile_rgb.shape)
+            return [{"bbox_px": [10.0, 20.0, 30.0, 40.0], "confidence": 0.88}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "large.png"
+            Image.new("L", (400, 200), color=120).save(img_path)
+            cfg = DetectorConfig(
+                model_version="yolov8n-fast",
+                tile_size=200,
+                tile_overlap_ratio=0.0,
+                max_inference_dim=200,
+            )
+            detector = BoulderDetector(cfg, tile_predictor=fake_predictor)
+            dets = detector.detect(img_path, image_id="large_01")
+
+        self.assertEqual(seen_shapes, [(100, 200, 3)])
+        self.assertEqual(len(dets), 1)
+        self.assertEqual(dets[0]["bbox_px"], [20.0, 40.0, 60.0, 80.0])
+
 
 if __name__ == "__main__":
     unittest.main()

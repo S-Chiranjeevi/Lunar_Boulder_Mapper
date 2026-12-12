@@ -296,7 +296,30 @@ class BoulderDetector:
         predictor = self._require_ready()
 
         with Image.open(path) as img:
-            rgb = _to_uint8_rgb(img)
+            orig_w, orig_h = img.size
+            scale_x = 1.0
+            scale_y = 1.0
+            max_dim = max(orig_w, orig_h)
+            if (
+                self.config.max_inference_dim is not None
+                and max_dim > self.config.max_inference_dim
+            ):
+                ratio = self.config.max_inference_dim / float(max_dim)
+                target_w = max(1, int(round(orig_w * ratio)))
+                target_h = max(1, int(round(orig_h * ratio)))
+                if img.mode in {"I;16", "I;16B", "I;16L", "I", "F"}:
+                    rgb = _to_uint8_rgb(img)
+                    resized_pil = Image.fromarray(rgb).resize(
+                        (target_w, target_h), Image.Resampling.BILINEAR
+                    )
+                    rgb = np.asarray(resized_pil, dtype=np.uint8)
+                else:
+                    resized = img.resize((target_w, target_h), Image.Resampling.BILINEAR)
+                    rgb = _to_uint8_rgb(resized)
+                scale_x = orig_w / float(target_w)
+                scale_y = orig_h / float(target_h)
+            else:
+                rgb = _to_uint8_rgb(img)
         height_px, width_px = rgb.shape[:2]
 
         use_sahi = (
@@ -354,6 +377,16 @@ class BoulderDetector:
             det for det in raw_detections if float(det["confidence"]) >= self.config.confidence_threshold
         ][: self.config.max_detections]
 
+        if scale_x != 1.0 or scale_y != 1.0:
+            for det in filtered:
+                bx1, by1, bx2, by2 = (float(v) for v in det["bbox_px"])
+                det["bbox_px"] = [
+                    max(0.0, min(float(orig_w), bx1 * scale_x)),
+                    max(0.0, min(float(orig_h), by1 * scale_y)),
+                    max(0.0, min(float(orig_w), bx2 * scale_x)),
+                    max(0.0, min(float(orig_h), by2 * scale_y)),
+                ]
+
         return [
             {
                 "detection_id": f"{resolved_image_id}_det_{idx:04d}",
@@ -370,11 +403,17 @@ class BoulderDetector:
 
 
 def warmup_model(weights_path: str | Path) -> bool:
-    """Pre-load YOLO weights into ``_MODEL_CACHE`` so the first scan is fast."""
+    """Pre-load YOLO weights and run a tiny dummy pass so the first scan is instant."""
     path = Path(weights_path)
     if not path.is_file():
         return False
-    _UltralyticsTilePredictor(path)._load()
+    predictor = _UltralyticsTilePredictor(path)
+    model = predictor._load()
+    try:
+        dummy = np.zeros((64, 64, 3), dtype=np.uint8)
+        model.predict(source=dummy, imgsz=320, conf=0.5, verbose=False, device="cpu")
+    except Exception:
+        pass
     return True
 
 

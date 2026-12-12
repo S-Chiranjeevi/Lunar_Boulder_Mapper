@@ -464,7 +464,7 @@ export function App() {
         if (cancelled) return;
         const more = await pollJobOnce(activeJob.job_id);
         if (!cancelled && more) schedule();
-      }, 350);
+      }, 200);
     };
     schedule();
     return () => {
