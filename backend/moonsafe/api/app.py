@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -17,6 +18,9 @@ from typing import Any, Mapping, Sequence
 from fastapi import Body, FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
+
+from moonsafe.ingest.loader import MAX_MANIFEST_BYTES, _max_image_bytes
 
 from ..dotenv import load_project_dotenv
 
@@ -45,7 +49,31 @@ from .schemas import (
 )
 from .storage import LocalFileJobStore, StorageBackend
 
-_SUPPORTED_RASTER_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
+_SUPPORTED_RASTER_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+async def _stream_upload_to_path(
+    upload: UploadFile,
+    dst_path: Path,
+    *,
+    max_bytes: int,
+    empty_error: str,
+    too_large_error: str,
+) -> int:
+    total = 0
+    with dst_path.open("wb") as fh:
+        while True:
+            chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise UnsupportedImageryError(too_large_error)
+            fh.write(chunk)
+    if total == 0:
+        raise UnsupportedImageryError(empty_error)
+    return total
 
 
 def _job_status_payload(job: Mapping[str, Any]) -> dict[str, Any]:
@@ -205,11 +233,6 @@ def create_app(
                 details={"filename": filename, "supported_extensions": sorted(_SUPPORTED_RASTER_EXTENSIONS)},
             )
 
-        image_bytes = await file.read()
-        if not image_bytes:
-            raise UnsupportedImageryError("Uploaded image file is empty")
-
-        manifest_bytes = await manifest.read() if manifest is not None else None
         explicit_meta: Mapping[str, Any] | None = None
         if metadata_json is not None and metadata_json.strip():
             try:
@@ -220,41 +243,77 @@ def create_app(
                 raise UnsupportedImageryError("metadata_json must decode to a JSON object")
             explicit_meta = dict(parsed)
 
-        with tempfile.TemporaryDirectory(prefix="moonsafe_upload_") as tmp_dir:
-            tmp_path = Path(tmp_dir)
-            tmp_image = tmp_path / filename
-            tmp_image.write_bytes(image_bytes)
+        max_img_bytes = _max_image_bytes()
+        if isinstance(store, LocalFileJobStore):
+            staging_root = store.root_dir / "_staging"
+            staging_root.mkdir(parents=True, exist_ok=True)
+            stage_dir = Path(tempfile.mkdtemp(prefix="upload_", dir=staging_root))
+        else:
+            stage_dir = Path(tempfile.mkdtemp(prefix="moonsafe_upload_"))
+
+        try:
+            tmp_image = stage_dir / filename
+            await _stream_upload_to_path(
+                file,
+                tmp_image,
+                max_bytes=max_img_bytes,
+                empty_error="Uploaded image file is empty",
+                too_large_error=f"Image exceeds the {max_img_bytes}-byte upload limit",
+            )
+
             tmp_manifest: Path | None = None
-            if manifest_bytes is not None:
-                tmp_manifest = tmp_path / f"{filename}.json"
-                tmp_manifest.write_bytes(manifest_bytes)
+            if manifest is not None:
+                tmp_manifest = stage_dir / f"{filename}.json"
+                await _stream_upload_to_path(
+                    manifest,
+                    tmp_manifest,
+                    max_bytes=MAX_MANIFEST_BYTES,
+                    empty_error="Uploaded manifest file is empty",
+                    too_large_error=f"Manifest exceeds the {MAX_MANIFEST_BYTES}-byte size limit",
+                )
 
-            metadata = ingestor_port.load(tmp_image, manifest_path=tmp_manifest, metadata=explicit_meta)
+            def _ingest_and_persist():
+                metadata = ingestor_port.load(tmp_image, manifest_path=tmp_manifest, metadata=explicit_meta)
 
-        # Avoid silent overwrite when different uploads share a filename without an explicit image_id.
-        has_explicit_id = bool(explicit_meta and explicit_meta.get("image_id"))
-        if not has_explicit_id and manifest_bytes is not None:
-            try:
-                has_explicit_id = bool(json.loads(manifest_bytes.decode("utf-8")).get("image_id"))
-            except Exception:
-                has_explicit_id = False
+                # Avoid silent overwrite when different uploads share a filename without an explicit image_id.
+                has_explicit_id = bool(explicit_meta and explicit_meta.get("image_id"))
+                if not has_explicit_id and tmp_manifest is not None:
+                    try:
+                        has_explicit_id = bool(json.loads(tmp_manifest.read_text(encoding="utf-8")).get("image_id"))
+                    except Exception:
+                        has_explicit_id = False
 
-        image_id = metadata["image_id"]
-        if not has_explicit_id and not overwrite:
-            image_id = f"{metadata['image_id']}_{uuid.uuid4().hex[:8]}"
-            metadata = {**metadata, "image_id": image_id}
+                image_id = metadata["image_id"]
+                if not has_explicit_id and not overwrite:
+                    image_id = f"{metadata['image_id']}_{uuid.uuid4().hex[:8]}"
+                    metadata = {**metadata, "image_id": image_id}
 
-        stored = store.save_image(
-            image_id,
-            filename,
-            image_bytes,
-            metadata,
-            manifest_bytes=manifest_bytes,
-            overwrite=overwrite,
-        )
-        for stale_preview in stored.image_path.parent.glob(".preview_*.png"):
-            stale_preview.unlink(missing_ok=True)
-        return format_image_response(stored.metadata, created_at=stored.created_at)
+                if isinstance(store, LocalFileJobStore):
+                    return store.save_image_from_path(
+                        image_id,
+                        filename,
+                        tmp_image,
+                        metadata,
+                        manifest_path=tmp_manifest,
+                        overwrite=overwrite,
+                    )
+
+                manifest_bytes = tmp_manifest.read_bytes() if tmp_manifest is not None else None
+                return store.save_image(
+                    image_id,
+                    filename,
+                    tmp_image.read_bytes(),
+                    metadata,
+                    manifest_bytes=manifest_bytes,
+                    overwrite=overwrite,
+                )
+
+            stored = await run_in_threadpool(_ingest_and_persist)
+            for stale_preview in stored.image_path.parent.glob(".preview_*.png"):
+                stale_preview.unlink(missing_ok=True)
+            return format_image_response(stored.metadata, created_at=stored.created_at)
+        finally:
+            shutil.rmtree(stage_dir, ignore_errors=True)
 
     @app.get("/api/v1/images", include_in_schema=False)
     @app.get("/api/images")
@@ -273,35 +332,33 @@ def create_app(
 
     @app.get("/api/v1/images/{image_id}/preview", include_in_schema=False)
     @app.get("/api/images/{image_id}/preview")
-    def preview_image(
+    async def preview_image(
         image_id: str,
         max_dim: int = Query(default=1024, ge=64, le=4096),
     ) -> Response:
-        stored = store.get_image(image_id)
-        cache_path = stored.image_path.parent / f".preview_{max_dim}.png"
-        if cache_path.is_file():
-            png_bytes = cache_path.read_bytes()
-            return Response(
-                content=png_bytes,
-                media_type="image/png",
-                headers={
-                    "X-MoonSafe-Image-Id": stored.image_id,
-                    "Cache-Control": "public, max-age=3600",
-                },
-            )
-        png_bytes, width, height = _render_preview_png(stored.image_path, max_dim=max_dim)
-        try:
-            cache_path.write_bytes(png_bytes)
-        except OSError:
-            pass
+        def _load_or_render() -> tuple[bytes, int | None, int | None, str]:
+            stored = store.get_image(image_id)
+            cache_path = stored.image_path.parent / f".preview_{max_dim}.png"
+            if cache_path.is_file():
+                return (cache_path.read_bytes(), None, None, stored.image_id)
+            png_bytes, width, height = _render_preview_png(stored.image_path, max_dim=max_dim)
+            try:
+                cache_path.write_bytes(png_bytes)
+            except OSError:
+                pass
+            return (png_bytes, width, height, stored.image_id)
+
+        png_bytes, width, height, resolved_id = await run_in_threadpool(_load_or_render)
+        headers = {
+            "X-MoonSafe-Image-Id": resolved_id,
+            "Cache-Control": "public, max-age=3600",
+        }
+        if width is not None and height is not None:
+            headers["X-MoonSafe-Preview-Dimensions"] = f"{width}x{height}"
         return Response(
             content=png_bytes,
             media_type="image/png",
-            headers={
-                "X-MoonSafe-Image-Id": stored.image_id,
-                "X-MoonSafe-Preview-Dimensions": f"{width}x{height}",
-                "Cache-Control": "public, max-age=3600",
-            },
+            headers=headers,
         )
 
     @app.post("/api/v1/jobs", status_code=202, include_in_schema=False)

@@ -259,6 +259,88 @@ def _model_localization_breakdown(
     return (px_breakdown, None)
 
 
+def transform_pixel_to_lunar_prevalidated(
+    center_px: Sequence[Any],
+    meta: Mapping[str, Any],
+    validated: ValidatedLunarAffine | None,
+    failure_reasons: Sequence[str],
+    transform_source: str,
+    *,
+    localization_error_px: float | Sequence[float] | Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fast path of ``transform_pixel_to_lunar`` reusing pre-validated metadata and affine transform."""
+    if not isinstance(center_px, (list, tuple)) or len(center_px) != 2:
+        raise GeoTransformError("center_px must be a 2-element (x_px, y_px) sequence")
+    if not is_finite_number(center_px[0]) or not is_finite_number(center_px[1]):
+        raise GeoTransformError("center_px coordinates must be finite numbers")
+
+    cx_px = float(center_px[0])
+    cy_px = float(center_px[1])
+    loc_err_px = parse_xy_error_px(localization_error_px, "localization_error_px")
+
+    px_breakdown, model_loc_m = _model_localization_breakdown(
+        loc_err_px,
+        meta["gsd_x_m_per_px"],
+        meta["gsd_y_m_per_px"],
+        validated,
+    )
+
+    if validated is None:
+        reason_codes = list(failure_reasons)
+        if loc_err_px is None:
+            reason_codes.append("model_localization_error_unknown")
+        return {
+            "x": cx_px,
+            "y": cy_px,
+            "frame": "image_px",
+            "uncertainty_m": None,
+            "uncertain": True,
+            "transform_source": transform_source,
+            "reason_codes": list(dict.fromkeys(reason_codes)),
+            "uncertainty_breakdown": {
+                "model_localization_px": px_breakdown,
+                "model_localization_m": model_loc_m,
+                "georeferencing_m": None,
+                "combined_m": None,
+                "combination_rule": "unavailable_image_px_frame",
+            },
+        }
+
+    x_m, y_m = validated.apply(cx_px, cy_px)
+    geo_m = validated.georeferencing_uncertainty_m
+    reason_codes = list(validated.warnings)
+
+    if model_loc_m is None:
+        reason_codes.append("model_localization_error_unknown")
+
+    if model_loc_m is not None and geo_m is not None:
+        combined_m: float | None = math.hypot(model_loc_m, geo_m)
+        combination_rule = "rss_independent"
+    elif geo_m is not None:
+        combined_m = geo_m
+        combination_rule = "georeferencing_only_model_error_unknown"
+    else:
+        combined_m = None
+        combination_rule = "unavailable_georeferencing_uncertainty_unknown"
+
+    return {
+        "x": x_m,
+        "y": y_m,
+        "frame": "lunar_local_m",
+        "uncertainty_m": combined_m,
+        "uncertain": False,
+        "transform_source": transform_source,
+        "reason_codes": list(dict.fromkeys(reason_codes)),
+        "uncertainty_breakdown": {
+            "model_localization_px": px_breakdown,
+            "model_localization_m": model_loc_m,
+            "georeferencing_m": geo_m,
+            "combined_m": combined_m,
+            "combination_rule": combination_rule,
+        },
+    }
+
+
 def transform_pixel_to_lunar(
     center_px: Sequence[Any],
     image_metadata: Mapping[str, Any],

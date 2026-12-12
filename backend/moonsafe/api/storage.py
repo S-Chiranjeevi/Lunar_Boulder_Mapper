@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import threading
+import uuid
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -16,6 +19,26 @@ from .errors import ImageConflictError, ImageNotFoundError, JobNotFoundError
 def utc_now_iso() -> str:
     """Return an ISO-8601 UTC timestamp string."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 @dataclass(frozen=True)
@@ -96,14 +119,17 @@ class LocalFileJobStore:
                 raise ImageConflictError(image_id)
 
             img_dir.mkdir(parents=True, exist_ok=True)
+            if overwrite:
+                for old_prev in img_dir.glob(".preview_*.png"):
+                    old_prev.unlink(missing_ok=True)
             ext = Path(filename).suffix or ".bin"
             image_path = img_dir / f"source{ext}"
-            image_path.write_bytes(image_bytes)
+            _atomic_write_bytes(image_path, image_bytes)
 
             manifest_path: Path | None = None
             if manifest_bytes is not None:
                 manifest_path = img_dir / "manifest.json"
-                manifest_path.write_bytes(manifest_bytes)
+                _atomic_write_bytes(manifest_path, manifest_bytes)
 
             created_at = utc_now_iso()
             record = {
@@ -114,12 +140,67 @@ class LocalFileJobStore:
                 "metadata": dict(metadata),
                 "created_at": created_at,
             }
-            meta_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+            _atomic_write_text(meta_path, json.dumps(record, indent=2))
             return StoredImage(
                 image_id=image_id,
                 filename=filename,
                 image_path=image_path,
                 manifest_path=manifest_path,
+                metadata=dict(metadata),
+                created_at=created_at,
+            )
+
+    def save_image_from_path(
+        self,
+        image_id: str,
+        filename: str,
+        source_path: Path,
+        metadata: Mapping[str, Any],
+        *,
+        manifest_path: Path | None = None,
+        overwrite: bool = False,
+    ) -> StoredImage:
+        """Persist an already-staged image file via atomic rename (avoids a second disk write)."""
+        with self._lock:
+            img_dir = self._image_dir(image_id)
+            meta_path = img_dir / "metadata.json"
+            if meta_path.exists() and not overwrite:
+                raise ImageConflictError(image_id)
+
+            img_dir.mkdir(parents=True, exist_ok=True)
+            if overwrite:
+                for old_prev in img_dir.glob(".preview_*.png"):
+                    old_prev.unlink(missing_ok=True)
+            ext = Path(filename).suffix or ".bin"
+            dest_image = img_dir / f"source{ext}"
+            try:
+                os.replace(source_path, dest_image)
+            except OSError:
+                shutil.move(str(source_path), str(dest_image))
+
+            dest_manifest: Path | None = None
+            if manifest_path is not None and manifest_path.is_file():
+                dest_manifest = img_dir / "manifest.json"
+                try:
+                    os.replace(manifest_path, dest_manifest)
+                except OSError:
+                    shutil.move(str(manifest_path), str(dest_manifest))
+
+            created_at = utc_now_iso()
+            record = {
+                "image_id": image_id,
+                "filename": filename,
+                "image_file": dest_image.name,
+                "manifest_file": dest_manifest.name if dest_manifest is not None else None,
+                "metadata": dict(metadata),
+                "created_at": created_at,
+            }
+            _atomic_write_text(meta_path, json.dumps(record, indent=2))
+            return StoredImage(
+                image_id=image_id,
+                filename=filename,
+                image_path=dest_image,
+                manifest_path=dest_manifest,
                 metadata=dict(metadata),
                 created_at=created_at,
             )
@@ -161,8 +242,8 @@ class LocalFileJobStore:
         with self._lock:
             self._jobs_dir.mkdir(parents=True, exist_ok=True)
             job_id = str(job_record["job_id"])
-            record = deepcopy(dict(job_record))
-            self._job_file(job_id).write_text(json.dumps(record, indent=2), encoding="utf-8")
+            record = dict(job_record)
+            _atomic_write_text(self._job_file(job_id), json.dumps(record, separators=(",", ":")))
             return deepcopy(record)
 
     def get_job(self, job_id: str) -> dict[str, Any]:
@@ -175,9 +256,9 @@ class LocalFileJobStore:
     def update_job(self, job_id: str, **updates: Any) -> dict[str, Any]:
         with self._lock:
             record = self.get_job(job_id)
-            record.update(deepcopy(updates))
-            self._job_file(job_id).write_text(json.dumps(record, indent=2), encoding="utf-8")
-            return deepcopy(record)
+            record.update(updates)
+            _atomic_write_text(self._job_file(job_id), json.dumps(record, separators=(",", ":")))
+            return record
 
     def list_jobs(self) -> list[dict[str, Any]]:
         with self._lock:

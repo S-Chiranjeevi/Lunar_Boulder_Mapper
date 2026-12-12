@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import threading
@@ -53,17 +54,36 @@ def check_inference_availability(config: DetectorConfig) -> dict[str, Any]:
     }
 
 
+def _inference_context() -> contextlib.AbstractContextManager[Any]:
+    if _has_package("torch"):
+        import torch  # type: ignore[import-not-found]
+
+        return torch.inference_mode()
+    return contextlib.nullcontext()
+
+
 def _to_uint8_rgb(image: Image.Image) -> np.ndarray:
     """Convert 8-bit, 16-bit, or float NAC imagery to HxWx3 uint8 RGB for YOLO."""
     if image.mode in {"I;16", "I;16B", "I;16L", "I", "F"}:
         arr = np.asarray(image, dtype=np.float32)
-        lo = float(np.nanmin(arr))
-        hi = float(np.nanmax(arr))
+        finite_mask = np.isfinite(arr)
+        if not np.any(finite_mask):
+            return np.zeros((*arr.shape, 3), dtype=np.uint8)
+        lo = float(np.min(arr[finite_mask]))
+        hi = float(np.max(arr[finite_mask]))
         if hi > lo:
-            norm = np.clip((arr - lo) * (255.0 / (hi - lo)), 0.0, 255.0).astype(np.uint8)
+            clean = np.where(finite_mask, arr, lo)
+            norm = np.clip((clean - lo) * (255.0 / (hi - lo)), 0.0, 255.0).astype(np.uint8)
         else:
             norm = np.zeros(arr.shape, dtype=np.uint8)
-        return np.stack([norm, norm, norm], axis=-1)
+        return np.repeat(norm[:, :, None], 3, axis=2)
+
+    if image.mode == "L":
+        gray = np.asarray(image, dtype=np.uint8)
+        return np.repeat(gray[:, :, None], 3, axis=2)
+
+    if image.mode == "RGB":
+        return np.asarray(image, dtype=np.uint8)
 
     rgb = image.convert("RGB")
     return np.asarray(rgb, dtype=np.uint8)
@@ -132,7 +152,8 @@ class _UltralyticsTilePredictor:
 
     def __call__(self, tile_rgb: np.ndarray, config: DetectorConfig) -> list[dict[str, Any]]:
         model = self._load()
-        results = model.predict(source=tile_rgb, **self._predict_kwargs(config))
+        with _inference_context():
+            results = model.predict(source=tile_rgb, **self._predict_kwargs(config))
         preds: list[dict[str, Any]] = []
         for result in results:
             preds.extend(self._extract_result_preds(result))
@@ -143,18 +164,20 @@ class _UltralyticsTilePredictor:
         tiles_rgb: Sequence[np.ndarray],
         config: DetectorConfig,
         *,
-        chunk_size: int = 1,
+        chunk_size: int | None = None,
     ) -> list[list[dict[str, Any]]]:
-        """Run memory-safe tile prediction with cached weights (1 tile at a time on CPU)."""
+        """Run tile prediction with cached weights (chunk_size=1 on Render to cap RAM, 8 otherwise)."""
         if not tiles_rgb:
             return []
+        effective_chunk = chunk_size if chunk_size is not None else (1 if os.environ.get("RENDER") else 8)
         model = self._load()
         all_preds: list[list[dict[str, Any]]] = []
-        for start in range(0, len(tiles_rgb), chunk_size):
-            batch = list(tiles_rgb[start : start + chunk_size])
-            results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
-            for result in results:
-                all_preds.append(self._extract_result_preds(result))
+        with _inference_context():
+            for start in range(0, len(tiles_rgb), effective_chunk):
+                batch = [np.ascontiguousarray(t) for t in tiles_rgb[start : start + effective_chunk]]
+                results = model.predict(source=batch, **self._predict_kwargs(config, batch_size=len(batch)))
+                for result in results:
+                    all_preds.append(self._extract_result_preds(result))
         return all_preds
 
 
