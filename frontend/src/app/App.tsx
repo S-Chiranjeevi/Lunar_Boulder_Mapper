@@ -772,14 +772,69 @@ export function App() {
   }
 
   async function handleApplyThresholds(payload: ThresholdRecalcPayload) {
-    const jobId = results?.job_id ?? activeJob?.job_id;
-    if (!jobId) return;
+    const baseGrid = overrideGrid ?? results?.risk_grid;
+    if (!baseGrid) return;
     setIsUpdatingThresholds(true);
     setThresholdError(null);
     setThresholdSuccess(false);
     try {
-      const updated = await updateJobThresholds(jobId, payload, getApiBaseUrl());
-      setOverrideGrid(updated.risk_grid);
+      setSelectedProfile(payload.threshold_profile);
+      const t = payload.thresholds;
+      const minConf = t.min_detection_confidence ?? confidenceCutoff ?? 0.25;
+      const dets = (results?.detections ?? []).filter((d) => (d.confidence ?? 1) >= minConf);
+      const cellSizePx = baseGrid.cell_size_px || 32;
+      const gsd = results?.gsd_m_per_px ?? selectedImage?.gsd_m_per_px ?? 0.5;
+
+      const updatedCells = baseGrid.cells.map((cell) => {
+        const minX = cell.col * cellSizePx;
+        const maxX = minX + cellSizePx;
+        const minY = cell.row * cellSizePx;
+        const maxY = minY + cellSizePx;
+
+        const cellDets = dets.filter((d) => {
+          const [x1, y1, x2, y2] = d.bbox_px;
+          const cx = (x1 + x2) / 2;
+          const cy = (y1 + y2) / 2;
+          return cx >= minX && cx < maxX && cy >= minY && cy < maxY;
+        });
+
+        const count = cellDets.length;
+        const maxBoulderM = cellDets.reduce((acc, d) => {
+          const sizeM =
+            typeof d.projected_size_m === 'number'
+              ? d.projected_size_m
+              : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsd;
+          return Math.max(acc, sizeM);
+        }, 0);
+
+        let nextClass: RiskClass = 'safe';
+        if (cell.valid_coverage < t.min_valid_coverage) {
+          nextClass = 'uncertain';
+        } else if (maxBoulderM >= t.unsafe_boulder_size_m || count >= t.unsafe_boulder_count) {
+          nextClass = 'unsafe';
+        } else if (maxBoulderM >= t.caution_boulder_size_m || count >= t.caution_boulder_count) {
+          nextClass = 'caution';
+        }
+
+        return {
+          ...cell,
+          class: nextClass,
+          boulder_count: count,
+          max_boulder_size_m: count > 0 ? maxBoulderM : null,
+        };
+      });
+
+      const recalculated: RiskGrid = {
+        ...baseGrid,
+        threshold_profile: payload.threshold_profile,
+        thresholds: {
+          ...baseGrid.thresholds,
+          ...t,
+        },
+        cells: updatedCells,
+      };
+
+      setOverrideGrid(recalculated);
       setLandingAdviceOverride(null);
       setThresholdSuccess(true);
       setVerdictDismissed(false);
