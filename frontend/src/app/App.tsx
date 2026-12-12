@@ -38,7 +38,6 @@ import {
   recommendLandingZones,
   requestLandingAdvice,
   resolveViewerFrame,
-  updateJobThresholds,
   type OrbitalPin,
   type RecommendedLandingZone,
 } from '../features/map';
@@ -780,35 +779,38 @@ export function App() {
     try {
       setSelectedProfile(payload.threshold_profile);
       const t = payload.thresholds;
-      const minConf = t.min_detection_confidence ?? confidenceCutoff ?? 0.25;
+      const minConf = t.min_detection_confidence ?? 0.25;
       const dets = (results?.detections ?? []).filter((d) => (d.confidence ?? 1) >= minConf);
-      const cellSizePx = baseGrid.cell_size_px || 32;
-      const gsd = results?.gsd_m_per_px ?? selectedImage?.gsd_m_per_px ?? 0.5;
+      const gsd = selectedImage?.gsd_x_m_per_px ?? 0.5;
+      const halfSpan =
+        baseGrid.coordinate_frame === 'lunar_local_m'
+          ? (t.cell_size_m || baseGrid.cell_size_m || 10) / 2
+          : Math.max(8, ((t.cell_size_m || baseGrid.cell_size_m || 10) / gsd) / 2);
 
       const updatedCells = baseGrid.cells.map((cell) => {
-        const minX = cell.col * cellSizePx;
-        const maxX = minX + cellSizePx;
-        const minY = cell.row * cellSizePx;
-        const maxY = minY + cellSizePx;
-
         const cellDets = dets.filter((d) => {
-          const [x1, y1, x2, y2] = d.bbox_px;
-          const cx = (x1 + x2) / 2;
-          const cy = (y1 + y2) / 2;
-          return cx >= minX && cx < maxX && cy >= minY && cy < maxY;
+          const cx =
+            baseGrid.coordinate_frame === 'lunar_local_m'
+              ? d.position.x
+              : (d.bbox_px[0] + d.bbox_px[2]) / 2;
+          const cy =
+            baseGrid.coordinate_frame === 'lunar_local_m'
+              ? d.position.y
+              : (d.bbox_px[1] + d.bbox_px[3]) / 2;
+          return Math.abs(cx - cell.x) <= halfSpan && Math.abs(cy - cell.y) <= halfSpan;
         });
 
         const count = cellDets.length;
         const maxBoulderM = cellDets.reduce((acc, d) => {
           const sizeM =
-            typeof d.projected_size_m === 'number'
-              ? d.projected_size_m
+            typeof d.estimated_size_m === 'number'
+              ? d.estimated_size_m
               : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsd;
           return Math.max(acc, sizeM);
         }, 0);
 
         let nextClass: RiskClass = 'safe';
-        if (cell.valid_coverage < t.min_valid_coverage) {
+        if (cell.coverage < t.min_valid_coverage) {
           nextClass = 'uncertain';
         } else if (maxBoulderM >= t.unsafe_boulder_size_m || count >= t.unsafe_boulder_count) {
           nextClass = 'unsafe';
@@ -820,17 +822,14 @@ export function App() {
           ...cell,
           class: nextClass,
           boulder_count: count,
-          max_boulder_size_m: count > 0 ? maxBoulderM : null,
+          max_size_m: count > 0 ? maxBoulderM : null,
         };
       });
 
       const recalculated: RiskGrid = {
         ...baseGrid,
+        cell_size_m: t.cell_size_m || baseGrid.cell_size_m,
         threshold_profile: payload.threshold_profile,
-        thresholds: {
-          ...baseGrid.thresholds,
-          ...t,
-        },
         cells: updatedCells,
       };
 
