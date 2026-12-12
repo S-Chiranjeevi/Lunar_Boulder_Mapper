@@ -252,7 +252,10 @@ class RiskScoringTests(unittest.TestCase):
                     files={"file": ("nac.png", buf.getvalue(), "image/png")},
                     data={"metadata_json": json.dumps(meta)},
                 )
-                job = client.post("/api/jobs", json={"image_id": "nac_risk_001"}).json()
+                job = client.post(
+                    "/api/jobs",
+                    json={"image_id": "nac_risk_001", "include_landing_advice": False},
+                ).json()
                 for _ in range(100):
                     st = client.get(f"/api/jobs/{job['job_id']}").json()
                     if st["status"] == "completed":

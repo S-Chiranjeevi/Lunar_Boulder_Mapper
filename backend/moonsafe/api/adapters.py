@@ -15,6 +15,8 @@ from moonsafe.geo import GeoConfig, GeoTransformError, process_detections
 from moonsafe.ingest import ImageIngestionError, load_image_metadata
 
 from .errors import (
+    GeminiAdvisorError,
+    GeminiNotConfiguredError,
     MissingModelWeightsError,
     RiskModuleUnavailableError,
     UnsupportedImageryError,
@@ -141,6 +143,12 @@ class DefaultDetectorAdapter:
                 "Boulder detector module/weights are not available; install trained YOLO weights before running detection.",
                 details={"weights_path": str(self._weights_path) if self._weights_path else None},
             )
+        sig = inspect.signature(detect_fn)
+        if "weights_path" in sig.parameters and self._weights_path is None:
+            raise MissingModelWeightsError(
+                "MOONSAFE_WEIGHTS_PATH is not configured; set MOONSAFE_WEIGHTS_PATH to trained YOLO weights before running detection.",
+                details={"weights_path": None},
+            )
 
     def detect(
         self,
@@ -195,3 +203,72 @@ class DefaultRiskGridAdapter:
         else:
             result = risk_fn(image_metadata, detections, threshold_config)
         return dict(result)
+
+
+class LandingAdvisorPort(Protocol):
+    """Jointly scores safe landing zones using ML detections + Gemini Vision."""
+
+    def advise_landing(
+        self,
+        image_path: Path,
+        image_metadata: Mapping[str, Any],
+        detections: Sequence[Mapping[str, Any]],
+        risk_grid: Mapping[str, Any] | None,
+        *,
+        threshold_config: Mapping[str, Any] | None = None,
+        pad_diameter: float = 25.0,
+        unit: str = "m",
+        num_candidates: int = 4,
+        ml_weight: float = 0.55,
+        gemini_api_key: str | None = None,
+        gemini_model: str | None = None,
+    ) -> dict[str, Any]: ...
+
+
+class DefaultLandingAdvisorAdapter:
+    """Delegates joint ML + Gemini landing screening to ``moonsafe.landing``."""
+
+    def advise_landing(
+        self,
+        image_path: Path,
+        image_metadata: Mapping[str, Any],
+        detections: Sequence[Mapping[str, Any]],
+        risk_grid: Mapping[str, Any] | None,
+        *,
+        threshold_config: Mapping[str, Any] | None = None,
+        pad_diameter: float = 25.0,
+        unit: str = "m",
+        num_candidates: int = 4,
+        ml_weight: float = 0.55,
+        gemini_api_key: str | None = None,
+        gemini_model: str | None = None,
+    ) -> dict[str, Any]:
+        from moonsafe.landing import (
+            GeminiAdvisorError as LandingAdvisorError,
+            GeminiNotConfiguredError as LandingNotConfiguredError,
+            analyze_joint_landing_zones,
+        )
+
+        try:
+            return analyze_joint_landing_zones(
+                image_path=str(image_path),
+                image_metadata=image_metadata,
+                detections=detections,
+                risk_grid=risk_grid,
+                threshold_config=threshold_config,
+                pad_diameter=pad_diameter,
+                unit=unit,
+                num_candidates=num_candidates,
+                ml_weight=ml_weight,
+                gemini_api_key=gemini_api_key,
+                gemini_model=gemini_model,
+            )
+        except LandingNotConfiguredError as exc:
+            raise GeminiNotConfiguredError(str(exc)) from exc
+        except LandingAdvisorError as exc:
+            status = 401 if exc.upstream_status in {401, 403} else 502
+            raise GeminiAdvisorError(
+                str(exc),
+                status_code=status,
+                details={"upstream_status": exc.upstream_status},
+            ) from exc

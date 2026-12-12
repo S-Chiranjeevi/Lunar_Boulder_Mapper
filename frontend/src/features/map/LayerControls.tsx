@@ -7,13 +7,15 @@ interface LayerControlsProps {
   onChange: (next: MapLayerState) => void;
   detectionCount: number;
   cellCount: number;
+  landingCandidateCount?: number;
+  classCounts?: Record<RiskClass, number> | null;
 }
 
-const RISK_CLASS_LABELS: Array<{ key: RiskClass; label: string; dotClass: string }> = [
-  { key: 'safe', label: 'Safe', dotClass: 'bg-emerald-400' },
-  { key: 'caution', label: 'Caution', dotClass: 'bg-amber-400' },
-  { key: 'unsafe', label: 'Unsafe', dotClass: 'bg-red-500' },
-  { key: 'uncertain', label: 'Uncertain', dotClass: 'bg-purple-400' },
+const RISK_CLASS_LABELS: Array<{ key: RiskClass; label: string; color: string }> = [
+  { key: 'safe', label: 'Safe', color: '#5bb58b' },
+  { key: 'caution', label: 'Caution', color: '#dda84d' },
+  { key: 'unsafe', label: 'Unsafe', color: '#dc685c' },
+  { key: 'uncertain', label: 'Uncertain', color: '#a48ec7' },
 ];
 
 export function LayerControls({
@@ -21,6 +23,8 @@ export function LayerControls({
   onChange,
   detectionCount,
   cellCount,
+  landingCandidateCount = 0,
+  classCounts,
 }: LayerControlsProps) {
   function toggleRiskClass(cls: RiskClass) {
     onChange({
@@ -33,113 +37,180 @@ export function LayerControls({
   }
 
   return (
-    <section className="ms-panel p-4 flex flex-col gap-3 text-xs">
+    <div className="flex flex-col gap-3.5 text-xs">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-sky-400" />
-          <h3 className="text-sm font-semibold text-slate-100">Map Layers</h3>
+        <div className="flex items-center gap-2 text-[#efece3] font-semibold">
+          <Layers className="w-3.5 h-3.5 text-[var(--ms-accent)]" />
+          <span>Map Layers</span>
         </div>
-        <span className="font-mono text-[11px] text-slate-400">2D Authoritative</span>
+        <span className="font-mono text-[11px] text-[#737067]">2D Authoritative</span>
       </div>
 
-      <label className="flex items-center justify-between gap-2 cursor-pointer">
-        <span className="text-slate-200">LRO NAC Image Overlay</span>
-        <input
-          type="checkbox"
-          checked={layers.showImage}
-          onChange={(e) => onChange({ ...layers, showImage: e.target.checked })}
-          className="accent-sky-400"
-        />
-      </label>
-
-      {layers.showImage && (
-        <label className="flex items-center justify-between gap-3 text-[11px] text-slate-400 pl-2">
-          <span>Opacity</span>
+      {/* NAC Raster */}
+      <div className="ms-well p-2.5 flex flex-col gap-2">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[#efece3] font-medium">LRO NAC Image</span>
           <input
-            type="range"
-            min={0.1}
-            max={1}
-            step={0.05}
-            value={layers.imageOpacity}
-            onChange={(e) => onChange({ ...layers, imageOpacity: Number(e.target.value) })}
-            className="w-28 accent-sky-400"
+            type="checkbox"
+            checked={layers.showImage}
+            onChange={(e) => onChange({ ...layers, showImage: e.target.checked })}
+            className="accent-[#d9905b]"
           />
         </label>
-      )}
 
-      <label className="flex items-center justify-between gap-2 cursor-pointer">
-        <span className="text-slate-200">Detections ({detectionCount})</span>
-        <input
-          type="checkbox"
-          checked={layers.showDetections}
-          onChange={(e) => onChange({ ...layers, showDetections: e.target.checked })}
-          className="accent-sky-400"
-        />
-      </label>
-
-      {layers.showDetections && (
-        <label className="flex items-center justify-between gap-3 text-[11px] text-slate-400 pl-2">
-          <span>Min conf ({layers.minDetectionConfidence.toFixed(2)})</span>
-          <input
-            type="range"
-            min={0}
-            max={0.95}
-            step={0.05}
-            value={layers.minDetectionConfidence}
-            onChange={(e) =>
-              onChange({ ...layers, minDetectionConfidence: Number(e.target.value) })
-            }
-            className="w-28 accent-sky-400"
-          />
-        </label>
-      )}
-
-      <label className="flex items-center justify-between gap-2 cursor-pointer">
-        <span className="text-slate-200">RiskGrid Cells ({cellCount})</span>
-        <input
-          type="checkbox"
-          checked={layers.showRiskGrid}
-          onChange={(e) => onChange({ ...layers, showRiskGrid: e.target.checked })}
-          className="accent-sky-400"
-        />
-      </label>
-
-      {layers.showRiskGrid && (
-        <div className="flex flex-col gap-2 pl-2">
-          <label className="flex items-center justify-between gap-3 text-[11px] text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              <SlidersHorizontal className="w-3 h-3" />
-              Fill Opacity
-            </span>
-            <input
-              type="range"
-              min={0.1}
-              max={0.9}
-              step={0.05}
-              value={layers.riskOpacity}
-              onChange={(e) => onChange({ ...layers, riskOpacity: Number(e.target.value) })}
-              className="w-28 accent-sky-400"
-            />
+        {layers.showImage && (
+          <label className="flex items-center justify-between gap-3 text-[11px] text-[#a8a498]">
+            <span>Opacity</span>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={layers.imageOpacity}
+                onChange={(e) => onChange({ ...layers, imageOpacity: Number(e.target.value) })}
+                className="w-24 accent-[#d9905b]"
+              />
+              <span className="font-mono tabular-nums w-8 text-right">
+                {Math.round(layers.imageOpacity * 100)}%
+              </span>
+            </div>
           </label>
-          <div className="grid grid-cols-2 gap-1.5">
-            {RISK_CLASS_LABELS.map(({ key, label, dotClass }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => toggleRiskClass(key)}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] transition ${
-                  layers.visibleRiskClasses[key]
-                    ? 'bg-slate-800/80 border-slate-600 text-slate-100'
-                    : 'bg-slate-950/50 border-slate-800 text-slate-500'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${dotClass}`} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </section>
+        )}
+      </div>
+
+      {/* Detections */}
+      <div className="ms-well p-2.5 flex flex-col gap-2">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[#efece3] font-medium tabular-nums">
+            Detections ({detectionCount})
+          </span>
+          <input
+            type="checkbox"
+            checked={layers.showDetections}
+            onChange={(e) => onChange({ ...layers, showDetections: e.target.checked })}
+            className="accent-[#d9905b]"
+          />
+        </label>
+
+        {layers.showDetections && (
+          <label className="flex items-center justify-between gap-3 text-[11px] text-[#a8a498]">
+            <span>Min conf</span>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min={0}
+                max={0.95}
+                step={0.05}
+                value={layers.minDetectionConfidence}
+                onChange={(e) =>
+                  onChange({ ...layers, minDetectionConfidence: Number(e.target.value) })
+                }
+                className="w-24 accent-[#d9905b]"
+              />
+              <span className="font-mono tabular-nums w-8 text-right">
+                {layers.minDetectionConfidence.toFixed(2)}
+              </span>
+            </div>
+          </label>
+        )}
+      </div>
+
+      {/* RiskGrid */}
+      <div className="ms-well p-2.5 flex flex-col gap-2.5">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[#efece3] font-medium tabular-nums">
+            RiskGrid Cells ({cellCount})
+          </span>
+          <input
+            type="checkbox"
+            checked={layers.showRiskGrid}
+            onChange={(e) => onChange({ ...layers, showRiskGrid: e.target.checked })}
+            className="accent-[#d9905b]"
+          />
+        </label>
+
+        {layers.showRiskGrid && (
+          <>
+            <label className="flex items-center justify-between gap-3 text-[11px] text-[#a8a498]">
+              <span className="inline-flex items-center gap-1">
+                <SlidersHorizontal className="w-3 h-3" />
+                Fill opacity
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={0.1}
+                  max={0.9}
+                  step={0.05}
+                  value={layers.riskOpacity}
+                  onChange={(e) => onChange({ ...layers, riskOpacity: Number(e.target.value) })}
+                  className="w-24 accent-[#d9905b]"
+                />
+                <span className="font-mono tabular-nums w-8 text-right">
+                  {Math.round(layers.riskOpacity * 100)}%
+                </span>
+              </div>
+            </label>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {RISK_CLASS_LABELS.map(({ key, label, color }) => {
+                const count = classCounts ? classCounts[key] : null;
+                const active = layers.visibleRiskClasses[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleRiskClass(key)}
+                    className={`flex items-center justify-between gap-1.5 px-2 py-1.5 rounded border text-[11px] transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--ms-bg-elevated)] border-[var(--ms-border-strong)] text-[#efece3]'
+                        : 'bg-transparent border-[var(--ms-border-subtle)] text-[#737067]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: active ? color : '#525049' }}
+                      />
+                      <span>{label}</span>
+                    </span>
+                    {count !== null && (
+                      <span className="font-mono text-[10px] text-[#a8a498] tabular-nums">
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Coordinate Graticule */}
+      <div className="ms-well p-2.5 flex flex-col gap-2">
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[#efece3] font-medium">Coordinate Graticule</span>
+          <input
+            type="checkbox"
+            checked={layers.showGraticule}
+            onChange={(e) => onChange({ ...layers, showGraticule: e.target.checked })}
+            className="accent-[#d9905b]"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-[#efece3] font-medium tabular-nums">
+            Joint Landing Zones ({landingCandidateCount})
+          </span>
+          <input
+            type="checkbox"
+            checked={layers.showLandingZones}
+            onChange={(e) => onChange({ ...layers, showLandingZones: e.target.checked })}
+            className="accent-[#d9905b]"
+          />
+        </label>
+      </div>
+    </div>
   );
 }

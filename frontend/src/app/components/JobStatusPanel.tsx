@@ -1,175 +1,277 @@
-import { AlertCircle, ArrowRight, CheckCircle2, Clock, Loader2, ShieldAlert } from 'lucide-react';
-import type { JobStatus, JobStatusResponse } from '../types/contracts';
+import { AlertCircle, ArrowRight, CheckCircle2, Clock, Loader2, ShieldAlert, Sparkles } from 'lucide-react';
+import type { JobStatus, JobStatusResponse, LandingAdvice, LandingAdviceError } from '../types/contracts';
 
 interface JobStatusPanelProps {
   job: JobStatusResponse | null;
+  sceneJobs: JobStatusResponse[];
+  landingAdvice?: LandingAdvice | null;
+  landingAdviceError?: LandingAdviceError | null;
+  detectionCount?: number;
   pollingError: string | null;
   isPolling: boolean;
+  onSelectJob: (job: JobStatusResponse) => void;
   onOpenAnalysis: () => void;
   onRetryPoll: () => void;
 }
 
+const PIPELINE_STAGES = [
+  { key: 'queued', label: 'queued' },
+  { key: 'detect', label: 'yolo_cv' },
+  { key: 'geospatial', label: 'geo' },
+  { key: 'risk_grid', label: 'risk_grid' },
+  { key: 'landing_consensus', label: 'ml+gemini' },
+  { key: 'done', label: 'done' },
+] as const;
+
 const STATUS_BADGES: Record<JobStatus, { label: string; classes: string }> = {
   queued: {
-    label: 'Waiting',
-    classes: 'bg-slate-800 text-slate-200 border-slate-600/60',
+    label: 'Queued',
+    classes: 'bg-[var(--ms-bg-elevated)] text-[#a8a498] border-[var(--ms-border-strong)]',
   },
   running: {
     label: 'Running',
-    classes: 'bg-sky-950/70 text-sky-300 border-sky-500/40',
+    classes: 'bg-[#dda84d]/10 text-[#e3b35c] border-[#dda84d]/35',
   },
   completed: {
     label: 'Completed',
-    classes: 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40',
+    classes: 'bg-[#5bb58b]/10 text-[#65b995] border-[#5bb58b]/35',
   },
   failed: {
     label: 'Failed',
-    classes: 'bg-red-950/70 text-red-300 border-red-500/40',
+    classes: 'bg-[#dc685c]/10 text-[#eb9d94] border-[#dc685c]/35',
   },
 };
 
 export function JobStatusPanel({
   job,
+  sceneJobs,
+  landingAdvice,
+  landingAdviceError,
+  detectionCount,
   pollingError,
-  isPolling,
+  onSelectJob,
   onOpenAnalysis,
   onRetryPoll,
 }: JobStatusPanelProps) {
+  const currentStage = job?.stage ?? (job?.status === 'completed' ? 'done' : job?.status);
+  const currentStageIndex = PIPELINE_STAGES.findIndex((item) => item.key === currentStage);
+
   return (
-    <section className="ms-panel p-5 flex flex-col gap-4" aria-labelledby="job-status-heading">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-mono uppercase tracking-wider text-sky-400">
-            RECENT RUN
-          </div>
-          <h2 id="job-status-heading" className="text-base font-semibold text-slate-50 mt-0.5">
-            Screening status
+    <section className="ms-panel p-4 flex flex-col gap-3" aria-labelledby="job-status-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <h2 id="job-status-heading" className="text-sm font-semibold text-[#efece3]">
+            Screening Run
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Follow the run and open its map when results are ready.
-          </p>
+          {job && (
+            <span
+              className={`text-[11px] font-mono px-2 py-0.5 rounded border inline-flex items-center gap-1.5 ${
+                STATUS_BADGES[job.status].classes
+              }`}
+            >
+              {(job.status === 'queued' || job.status === 'running') && (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              )}
+              {job.status === 'completed' && <CheckCircle2 className="w-3 h-3" />}
+              {job.status === 'failed' && <AlertCircle className="w-3 h-3" />}
+              {job.status === 'queued' && <Clock className="w-3 h-3" />}
+              <span>{STATUS_BADGES[job.status].label}</span>
+            </span>
+          )}
         </div>
 
-        {job && (
-          <span
-            className={`text-xs font-mono px-3 py-1 rounded-full border inline-flex items-center gap-1.5 ${
-              STATUS_BADGES[job.status].classes
-            }`}
-          >
-            {(job.status === 'queued' || job.status === 'running') && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            )}
-            {job.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5" />}
-            {job.status === 'failed' && <AlertCircle className="w-3.5 h-3.5" />}
-            {job.status === 'queued' && <Clock className="w-3.5 h-3.5" />}
-            <span>{STATUS_BADGES[job.status].label}</span>
-          </span>
+        {sceneJobs.length > 1 && (
+          <label className="flex items-center gap-2 text-xs text-[#a8a498]">
+            <span>History:</span>
+            <select
+              value={job?.job_id ?? ''}
+              onChange={(e) => {
+                const match = sceneJobs.find((item) => item.job_id === e.target.value);
+                if (match) onSelectJob(match);
+              }}
+              className="ms-input py-1 px-2 text-xs font-mono w-auto"
+            >
+              {sceneJobs.map((item) => (
+                <option key={item.job_id} value={item.job_id}>
+                  {item.job_id} ({item.status} · {item.threshold_profile ?? 'custom'})
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
 
-      {/* Empty pre-job state */}
       {!job && !pollingError && (
-        <div className="ms-panel-elevated p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-medium text-slate-100">
-                Ready for screening
-              </p>
-              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                Select an image above and click <strong>Run Boulder Screening</strong>, or open the
-                2D viewer now to inspect the contrast-stretched NAC image preview.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenAnalysis}
-            className="ms-btn-secondary text-xs shrink-0"
-          >
+        <div className="ms-well px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-[#a8a498]">
+            No screening run active for the selected scene. Click{' '}
+            <strong className="text-[#efece3] font-medium">Run Screening</strong> to detect boulder
+            candidates, or open the 2D viewer to inspect the raster preview.
+          </p>
+          <button type="button" onClick={onOpenAnalysis} className="ms-btn-secondary text-xs shrink-0">
             <span>Preview in Map</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Polling error state */}
       {pollingError && (
         <div
           role="alert"
-          className="bg-red-950/50 border border-red-500/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="bg-[#2a1513] border border-[#dc685c]/40 rounded p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
         >
-          <div>
-            <p className="text-sm font-medium text-red-200">Could not refresh job status</p>
-            <p className="text-xs text-red-200/90 mt-0.5">{pollingError}</p>
+          <div className="text-xs text-[#f2b5ae]">
+            <span className="font-medium">Status poll failed:</span> {pollingError}
           </div>
           <button type="button" onClick={onRetryPoll} className="ms-btn-secondary text-xs shrink-0">
-            Retry Status Check
+            Retry
           </button>
         </div>
       )}
 
-      {/* Active / Completed / Failed job details */}
       {job && (
-        <div className="ms-panel-elevated p-4 flex flex-col gap-3.5">
+        <div className="ms-well p-3.5 flex flex-col gap-3">
+          {/* Stage Pipeline */}
           {job.status !== 'failed' && (
-              <div className="w-full h-1 rounded-full bg-slate-800/90 overflow-hidden" role="status" aria-label={`Screening ${job.status}`}>
-              <div
-                className={`h-full transition-all duration-500 ${
-                  job.status === 'completed' ? 'bg-emerald-400 w-full' : 'ms-progress-indeterminate bg-sky-400/80'
-                }`}
-              />
+            <div className="grid grid-cols-6 gap-1.5" aria-label="Pipeline stage">
+              {PIPELINE_STAGES.map(({ key, label }, idx) => {
+                const isDone =
+                  job.status === 'completed' || (currentStageIndex > idx && currentStageIndex !== -1);
+                const isCurrent = job.status !== 'completed' && currentStageIndex === idx;
+                return (
+                  <div key={key} className="flex flex-col gap-1">
+                    <div
+                      className={`h-1 rounded-sm transition-colors ${
+                        isDone
+                          ? 'bg-[#5bb58b]'
+                          : isCurrent
+                            ? 'bg-[var(--ms-accent)]'
+                            : 'bg-[var(--ms-border-subtle)]'
+                      }`}
+                    />
+                    <span
+                      className={`text-[10px] font-mono truncate ${
+                        isDone || isCurrent ? 'text-[#efece3]' : 'text-[#737067]'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div>
-              <div className="text-slate-400">Job ID</div>
-              <div className="font-mono text-slate-100 truncate mt-0.5">{job.job_id}</div>
+              <div className="text-[11px] text-[#737067]">Job ID</div>
+              <div className="font-mono text-[#efece3] truncate mt-0.5">{job.job_id}</div>
             </div>
             <div>
-              <div className="text-slate-400">Image ID</div>
-              <div className="font-mono text-slate-100 truncate mt-0.5">{job.image_id}</div>
+              <div className="text-[11px] text-[#737067]">Image ID</div>
+              <div className="font-mono text-[#efece3] truncate mt-0.5">{job.image_id}</div>
             </div>
             <div>
-              <div className="text-slate-400">Screening profile</div>
-              <div className="font-mono text-slate-100 capitalize mt-0.5">
+              <div className="text-[11px] text-[#737067]">Profile</div>
+              <div className="font-mono text-[#efece3] capitalize mt-0.5">
                 {job.threshold_profile ?? 'custom'}
               </div>
             </div>
             <div>
-              <div className="text-slate-400">Detector status</div>
-              <div className="font-mono text-slate-100 truncate mt-0.5">
-                {job.model_status ?? (isPolling ? 'checking…' : 'pending')}
+              <div className="text-[11px] text-[#737067]">Stage</div>
+              <div className="font-mono text-[#efece3] truncate mt-0.5">
+                {job.stage ?? job.status}
               </div>
             </div>
           </div>
 
-          {job.status_message && (
-            <div className="text-xs text-slate-300 bg-[#080c14] border border-slate-800 rounded-xl p-3">
-              {job.status_message}
-            </div>
-          )}
-
           {job.error && (
             <div
               role="alert"
-              className="text-xs text-red-200 bg-red-950/60 border border-red-500/40 rounded-xl p-3"
+              className="text-xs text-[#f2b5ae] bg-[#2a1513] border border-[#dc685c]/40 rounded px-3 py-2"
             >
-              <strong>Job Error:</strong> {job.error}
+              <strong>Error:</strong> {job.error}
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <span className="text-[11px] font-mono text-slate-400">
+          {job.status === 'completed' && landingAdvice && (
+            <div className="rounded border border-[var(--ms-accent)]/35 bg-[var(--ms-bg-surface)] p-3 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#efece3]">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--ms-accent)]" />
+                  <span>
+                    Collective ML + Gemini:{' '}
+                    {landingAdvice.consensus_status === 'joint_recommended'
+                      ? `Safe Pick ${landingAdvice.joint_winner_id}`
+                      : landingAdvice.consensus_status === 'conditional_consensus'
+                        ? `Conditional Pick ${landingAdvice.joint_winner_id}`
+                        : 'No Mutually Safe Zone'}
+                  </span>
+                </span>
+                <span className="font-mono text-[11px] text-[#a8a498] tabular-nums">
+                  {typeof detectionCount === 'number' ? `${detectionCount} boulders · ` : ''}
+                  ML {Math.round(landingAdvice.ml_weight * 100)}% / Gemini{' '}
+                  {Math.round(landingAdvice.gemini_weight * 100)}%
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
+                <div className="rounded bg-[var(--ms-bg-well)] px-2 py-1">
+                  <div className="text-[10px] text-[#737067]">ML Solo</div>
+                  <div className="text-[#4cc9f0] font-semibold">
+                    {landingAdvice.ml_solo_winner_id ?? '—'}
+                  </div>
+                </div>
+                <div className="rounded bg-[var(--ms-bg-well)] px-2 py-1">
+                  <div className="text-[10px] text-[#737067]">Gemini Solo</div>
+                  <div className="text-[#d9905b] font-semibold">
+                    {landingAdvice.gemini_solo_winner_id ?? '—'}
+                  </div>
+                </div>
+                <div className="rounded bg-[var(--ms-bg-well)] px-2 py-1">
+                  <div className="text-[10px] text-[#737067]">Joint Winner</div>
+                  <div className="text-[#65b995] font-semibold">
+                    {landingAdvice.joint_winner_id ?? '—'}
+                  </div>
+                </div>
+              </div>
+
+              {landingAdvice.decision_changed_by_gemini && (
+                <div className="text-[11px] text-[#ecd3a1]">
+                  Gemini macro-terrain review overrode ML&apos;s solo winner (
+                  {landingAdvice.ml_solo_winner_id} → {landingAdvice.joint_winner_id}).
+                </div>
+              )}
+
+              {landingAdvice.scene_terrain_summary && (
+                <p className="text-[11px] text-[#c8c4b8] leading-relaxed">
+                  {landingAdvice.scene_terrain_summary}
+                </p>
+              )}
+            </div>
+          )}
+
+          {job.status === 'completed' && !landingAdvice && landingAdviceError && (
+            <div className="rounded border border-[#dda84d]/35 bg-[#251f14] px-3 py-2 text-xs text-[#ecd3a1] flex items-start gap-2">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#e3b35c]" />
+              <div>
+                <span className="font-semibold">ML completed; Gemini consensus skipped:</span>{' '}
+                {landingAdviceError.message}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--ms-border-subtle)]">
+            <span className="text-[11px] font-mono text-[#737067]">
               {job.model_version
-                ? `Detector: ${job.model_version}`
-                : 'Awaiting detector report'}
+                ? `Model: ${job.model_version}`
+                : job.completed_at
+                  ? `Finished ${new Date(job.completed_at).toLocaleTimeString()}`
+                  : 'Running off-request in FastAPI worker'}
             </span>
 
             <button type="button" onClick={onOpenAnalysis} className="ms-btn-primary text-xs">
-              <span>Open Screening Map &amp; Results</span>
+              <span>{landingAdvice ? 'Open Collective Map' : 'Open Screening Map'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

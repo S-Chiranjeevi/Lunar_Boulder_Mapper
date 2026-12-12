@@ -11,24 +11,29 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from fastapi import FastAPI, File, Form, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from ..dotenv import load_project_dotenv
+
 from .adapters import (
     DefaultDetectorAdapter,
+    DefaultLandingAdvisorAdapter,
     DefaultRiskGridAdapter,
     DetectorPort,
     GeoMapperPort,
     GeoModuleAdapter,
     ImageIngestorPort,
     IngestModuleAdapter,
+    LandingAdvisorPort,
     RiskGridPort,
 )
 from .errors import MoonSafeAPIError, UnsupportedImageryError
 from .runner import JobRunner
 from .schemas import (
     CreateJobRequest,
+    LandingAdvisoryRequest,
     ThresholdUpdateRequest,
     build_units_summary,
     format_image_response,
@@ -50,6 +55,7 @@ def _job_status_payload(job: Mapping[str, Any]) -> dict[str, Any]:
         "threshold_config": job["threshold_config"],
         "require_georeferencing": job["require_georeferencing"],
         "error": job["error"],
+        "landing_advice_error": job.get("landing_advice_error"),
         "screening_only": True,
         "poll_url": f"/api/jobs/{job['job_id']}",
         "results_url": f"/api/jobs/{job['job_id']}/results",
@@ -103,11 +109,13 @@ def create_app(
     detector: DetectorPort | None = None,
     geo_mapper: GeoMapperPort | None = None,
     risk_calculator: RiskGridPort | None = None,
+    landing_advisor: LandingAdvisorPort | None = None,
     weights_path: str | Path | None = None,
     check_detector_on_submit: bool = True,
     cors_origins: Sequence[str] | None = None,
 ) -> FastAPI:
     """Create the MoonSafe FastAPI application with replaceable ports and store."""
+    load_project_dotenv()
     resolved_data_dir = Path(
         data_dir or os.environ.get("MOONSAFE_DATA_DIR") or (Path(tempfile.gettempdir()) / "moonsafe_data")
     )
@@ -118,12 +126,14 @@ def create_app(
     detector_port: DetectorPort = detector or DefaultDetectorAdapter(weights_path=resolved_weights)
     geo_port: GeoMapperPort = geo_mapper or GeoModuleAdapter()
     risk_port: RiskGridPort = risk_calculator or DefaultRiskGridAdapter()
+    advisor_port: LandingAdvisorPort = landing_advisor or DefaultLandingAdvisorAdapter()
 
     runner = JobRunner(
         store=store,
         detector=detector_port,
         geo_mapper=geo_port,
         risk_calculator=risk_port,
+        landing_advisor=advisor_port,
         check_detector_on_submit=check_detector_on_submit,
     )
 
@@ -262,8 +272,11 @@ def create_app(
 
     @app.post("/api/v1/jobs", status_code=202, include_in_schema=False)
     @app.post("/api/jobs", status_code=202)
-    def create_job(request: CreateJobRequest) -> dict[str, Any]:
-        job = runner.submit_job(request)
+    def create_job(
+        request: CreateJobRequest,
+        x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-Api-Key"),
+    ) -> dict[str, Any]:
+        job = runner.submit_job(request, header_api_key=x_gemini_api_key)
         return _job_status_payload(job)
 
     @app.get("/api/v1/jobs", include_in_schema=False)
@@ -312,6 +325,8 @@ def create_app(
             "risk_grid": job["risk_grid"],
             "threshold_config": job["threshold_config"],
             "georeferencing_summary": georef_summary,
+            "landing_advice": job.get("landing_advice"),
+            "landing_advice_error": job.get("landing_advice_error"),
         }
 
     @app.patch("/api/v1/jobs/{job_id}/thresholds", include_in_schema=False)
@@ -327,6 +342,38 @@ def create_app(
             "threshold_config": updated_job["threshold_config"],
             "risk_grid": updated_job["risk_grid"],
             "recalculated_without_detection": True,
+            "screening_only": True,
+        }
+
+    @app.get("/api/v1/gemini/status", include_in_schema=False)
+    @app.get("/api/gemini/status")
+    def get_gemini_status() -> dict[str, Any]:
+        from moonsafe.landing import gemini_status_summary
+
+        return gemini_status_summary()
+
+    @app.post("/api/v1/jobs/{job_id}/landing-advice", include_in_schema=False)
+    @app.post("/api/jobs/{job_id}/landing-advice")
+    def create_landing_advice(
+        job_id: str,
+        request: LandingAdvisoryRequest,
+        x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-Api-Key"),
+    ) -> dict[str, Any]:
+        return runner.evaluate_landing_advice(
+            job_id,
+            request,
+            header_api_key=x_gemini_api_key,
+        )
+
+    @app.get("/api/v1/jobs/{job_id}/landing-advice", include_in_schema=False)
+    @app.get("/api/jobs/{job_id}/landing-advice")
+    def get_landing_advice(job_id: str) -> dict[str, Any]:
+        job = store.get_job(job_id)
+        return {
+            "job_id": job["job_id"],
+            "image_id": job["image_id"],
+            "landing_advice": job.get("landing_advice"),
+            "landing_advice_error": job.get("landing_advice_error"),
             "screening_only": True,
         }
 

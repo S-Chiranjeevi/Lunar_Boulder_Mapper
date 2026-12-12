@@ -49,10 +49,22 @@ class ThresholdOverrides(BaseModel):
     caution_boulder_count: int | None = Field(default=None, ge=0)
     unsafe_boulder_count: int | None = Field(default=None, ge=0)
     min_valid_coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_detection_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class LandingAdvisoryRequest(BaseModel):
+    """Payload for joint ML + Gemini safe-landing-area consensus analysis."""
+
+    pad_diameter: float = Field(default=25.0, gt=0)
+    unit: Literal["m", "px"] = "m"
+    num_candidates: int = Field(default=4, ge=1, le=6)
+    ml_weight: float = Field(default=0.55, ge=0.1, le=0.9)
+    gemini_model: str | None = None
+    gemini_api_key: str | None = None
 
 
 class CreateJobRequest(BaseModel):
-    """Payload for starting a background detection/geospatial/risk-grid job."""
+    """Payload for starting a background detection/geospatial/risk-grid/landing job."""
 
     image_id: str = Field(min_length=1)
     threshold_profile: Literal["lander", "rover", "custom"] = "lander"
@@ -66,6 +78,8 @@ class CreateJobRequest(BaseModel):
     model_localization_error_px: float | tuple[float, float] | None = None
     require_georeferencing: bool = False
     detection_options: dict[str, Any] = Field(default_factory=dict)
+    include_landing_advice: bool = True
+    landing_options: LandingAdvisoryRequest = Field(default_factory=LandingAdvisoryRequest)
 
 
 class ThresholdUpdateRequest(BaseModel):

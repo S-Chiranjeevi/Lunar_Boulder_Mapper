@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Compass, Layers, PlugZap, UploadCloud, WifiOff } from 'lucide-react';
+import { AlertTriangle, Layers, Settings2, UploadCloud } from 'lucide-react';
 import type { ImageMetadata, JobStatusResponse } from '../types/contracts';
 
 export type ShellRoute = 'workspace' | 'analysis';
@@ -20,60 +20,102 @@ export function ShellHeader({
   apiConnected,
   onOpenApiModal,
 }: ShellHeaderProps) {
-  const apiLabel = apiConnected === true ? 'Backend online' : apiConnected === false ? 'Backend offline' : 'Backend status';
-  const ApiIcon = apiConnected === false ? WifiOff : apiConnected === true ? Check : PlugZap;
-  const jobLabel = activeJob?.status === 'running'
-    ? 'Screening in progress'
-    : activeJob?.status === 'queued'
-      ? 'Screening queued'
-      : activeJob?.status === 'completed'
-        ? 'Results ready'
-        : activeJob?.status === 'failed'
-          ? 'Screening failed'
-          : null;
+  const apiLabel =
+    apiConnected === true ? 'API online' : apiConnected === false ? 'API offline' : 'API check';
+
+  const jobLabel =
+    activeJob?.status === 'running'
+      ? `Running · ${activeJob.stage ?? 'detect'}`
+      : activeJob?.status === 'queued'
+        ? 'Queued'
+        : activeJob?.status === 'completed'
+          ? 'Results ready'
+          : activeJob?.status === 'failed'
+            ? 'Run failed'
+            : null;
+
+  const jobTone =
+    activeJob?.status === 'failed'
+      ? 'failed'
+      : activeJob?.status === 'running' || activeJob?.status === 'queued'
+        ? 'running'
+        : '';
 
   return (
     <header className="ms-header">
       <div className="ms-topline">
         <div className="ms-header-inner ms-topline-inner">
-          <span><AlertTriangle aria-hidden="true" /> Prototype screening only · not a mission safety certification</span>
-          <span className="ms-source-note">Imagery source: LRO · LROC NAC</span>
+          <span>
+            <AlertTriangle aria-hidden="true" />
+            Screening-only prototype · unvalidated thresholds, not flight-certified
+          </span>
+          <span className="ms-source-note font-mono">LRO LROC NAC · L.CRS.Simple</span>
         </div>
       </div>
-      <div className="ms-header-main">
-        <div className="ms-header-inner ms-navigation">
-          <button className="ms-brand" type="button" onClick={() => onNavigate('workspace')} aria-label="MoonSafe home">
-            <span className="ms-brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 40 40" fill="none">
-                <circle cx="20" cy="20" r="17" stroke="currentColor" strokeWidth="1.3" />
-                <path d="M27.4 8.7a13 13 0 1 0 4 21.6A15 15 0 0 1 27.4 8.7Z" fill="currentColor" />
-                <path d="M7.8 23.5c4.1-2.2 7.8-2.5 12.2-.6 4.5 2 8 1.8 12.4-.1" stroke="#171816" strokeWidth="1.2" />
-              </svg>
-            </span>
-            <span className="ms-brand-copy">
-              <span className="ms-brand-name">MoonSafe</span>
-              <span className="ms-brand-subtitle">Lunar surface screening</span>
-            </span>
+
+      <div className="ms-header-inner ms-navigation">
+        <button
+          className="ms-brand"
+          type="button"
+          onClick={() => onNavigate('workspace')}
+          aria-label="MoonSafe workspace"
+        >
+          <span className="ms-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" className="w-7 h-7">
+              <circle cx="16" cy="16" r="13.5" stroke="currentColor" strokeWidth="1.25" />
+              <path d="M21.8 6.9a10.4 10.4 0 1 0 3.2 17.3A12 12 0 0 1 21.8 6.9Z" fill="currentColor" />
+              <path d="M6.2 18.8c3.3-1.8 6.2-2 9.8-.5 3.6 1.6 6.4 1.4 9.9-.1" stroke="#0f100e" strokeWidth="1.15" />
+            </svg>
+          </span>
+          <span className="ms-brand-copy">
+            <span className="ms-brand-name">MoonSafe</span>
+            <span className="ms-brand-subtitle">NAC Screening</span>
+          </span>
+        </button>
+
+        <nav aria-label="Primary views" className="ms-main-nav">
+          <button
+            type="button"
+            onClick={() => onNavigate('workspace')}
+            className={activeRoute === 'workspace' ? 'active' : ''}
+            aria-current={activeRoute === 'workspace' ? 'page' : undefined}
+          >
+            <UploadCloud aria-hidden="true" />
+            <span>Workspace</span>
           </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('analysis')}
+            className={activeRoute === 'analysis' ? 'active' : ''}
+            aria-current={activeRoute === 'analysis' ? 'page' : undefined}
+          >
+            <Layers aria-hidden="true" />
+            <span>Map &amp; Analysis</span>
+            {selectedImage && <span className="ms-nav-dot" aria-label="Scene selected" />}
+          </button>
+        </nav>
 
-          <nav aria-label="Workspace views" className="ms-main-nav">
-            <button type="button" onClick={() => onNavigate('workspace')} className={activeRoute === 'workspace' ? 'active' : ''} aria-current={activeRoute === 'workspace' ? 'page' : undefined}>
-              <UploadCloud aria-hidden="true" /> Workspace
+        <div className="ms-header-status">
+          {jobLabel && (
+            <button
+              type="button"
+              onClick={() => onNavigate('analysis')}
+              className={`ms-job-chip ${jobTone}`}
+              title="Open Map & Analysis"
+            >
+              <span>{jobLabel}</span>
             </button>
-            <button type="button" onClick={() => onNavigate('analysis')} className={activeRoute === 'analysis' ? 'active' : ''} aria-current={activeRoute === 'analysis' ? 'page' : undefined}>
-              <Layers aria-hidden="true" /> Analysis
-              {selectedImage && <span className="ms-nav-dot" aria-label="Image selected" />}
-            </button>
-          </nav>
-
-          <div className="ms-header-status">
-            {jobLabel && <span className={`ms-job-chip ${activeJob?.status === 'failed' ? 'failed' : ''}`}>{jobLabel}</span>}
-            <button type="button" onClick={onOpenApiModal} className={`ms-api-button ${apiConnected === false ? 'offline' : apiConnected === true ? 'online' : ''}`} aria-label={`${apiLabel}. Open API settings`}>
-              <span className="ms-api-indicator"><ApiIcon aria-hidden="true" /></span>
-              <span>{apiLabel}</span>
-              <Compass className="ms-api-settings-icon" aria-hidden="true" />
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onOpenApiModal}
+            className={`ms-api-button ${apiConnected === false ? 'offline' : apiConnected === true ? 'online' : ''}`}
+            aria-label={`${apiLabel}. Configure API URL`}
+          >
+            <span className="ms-api-dot" aria-hidden="true" />
+            <span>{apiLabel}</span>
+            <Settings2 className="w-3.5 h-3.5 text-[#737067]" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </header>

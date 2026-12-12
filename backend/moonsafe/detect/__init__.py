@@ -8,7 +8,7 @@ from typing import Any, Mapping
 from ml.detector.inference import detect_boulders as _run_yolo
 
 
-MODEL_VERSION = "yolov8n-lunar-boulder-10pct-5ep-experimental"
+MODEL_VERSION = "yolov8n-lunar-boulder-100pct-v2"
 
 
 def detect_boulders(
@@ -28,6 +28,8 @@ def detect_boulders(
     config_options.setdefault("model_version", MODEL_VERSION)
     config_options.setdefault("slicing_backend", "builtin")
     config_options.setdefault("device", "cpu")
+    if "image_size" not in config_options and isinstance(config_options.get("tile_size"), int):
+        config_options["image_size"] = max(800, int(config_options["tile_size"]))
 
     return _run_yolo(
         image_path,

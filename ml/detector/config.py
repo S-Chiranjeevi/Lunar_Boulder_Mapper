@@ -20,16 +20,17 @@ class DetectorConfig:
 
     model_version: str = "yolo-lunar-boulder-untrained"
     weights_path: str | Path | None = None
-    image_size: int = 640
+    image_size: int = 800
     confidence_threshold: float = 0.25
     iou_threshold: float = 0.45
-    tile_size: int | tuple[int, int] | None = 640
+    tile_size: int | tuple[int, int] | None = 512
     tile_overlap_ratio: float = 0.2
     merge_iou_threshold: float = 0.5
     merge_ios_threshold: float = 0.8
-    merge_strategy: MergeStrategy = "nms"
+    merge_strategy: MergeStrategy = "wbf"
     slicing_backend: SlicingBackend = "auto"
-    max_detections: int = 1000
+    max_detections: int = 10000
+    per_tile_max_detections: int = 1000
     boulder_class_id: int = 0
     device: str | None = None
 
@@ -62,6 +63,8 @@ class DetectorConfig:
             raise ValueError("slicing_backend must be 'auto', 'builtin', or 'sahi'")
         if self.max_detections <= 0:
             raise ValueError("max_detections must be > 0")
+        if self.per_tile_max_detections <= 0:
+            raise ValueError("per_tile_max_detections must be > 0")
 
     @property
     def tile_dimensions(self) -> tuple[int, int] | None:
@@ -85,7 +88,20 @@ class TrainConfig:
     device: str | None = None
     project_dir: str | Path = "runs/detect"
     run_name: str = "moonsafe_boulder"
-    learning_rate: float | None = None
+    learning_rate: float | None = 0.0004
+    lrf: float = 0.1
+    optimizer: str = "AdamW"
+    cos_lr: bool = True
+    warmup_epochs: float = 0.0
+    mosaic: float = 0.0
+    scale: float = 0.2
+    erasing: float = 0.0
+    hsv_h: float = 0.0
+    hsv_s: float = 0.0
+    hsv_v: float = 0.2
+    flipud: float = 0.5
+    fliplr: float = 0.5
+    max_detections: int = 1000
     fraction: float = 1.0
     seed: int = 42
     workers: int = 4
@@ -97,5 +113,7 @@ class TrainConfig:
             raise ValueError("epochs must be > 0")
         if self.batch_size <= 0:
             raise ValueError("batch_size must be > 0")
+        if self.max_detections <= 0:
+            raise ValueError("max_detections must be > 0")
         if not 0.0 < self.fraction <= 1.0:
             raise ValueError("fraction must be in (0.0, 1.0]")

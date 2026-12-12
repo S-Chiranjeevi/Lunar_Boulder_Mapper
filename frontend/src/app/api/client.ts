@@ -77,6 +77,7 @@ export interface UploadImagePayload {
   gsdXMPerPx?: string;
   gsdYMPerPx?: string;
   coverage?: 'valid' | 'partial' | 'missing' | '';
+  overwrite?: boolean;
 }
 
 export interface ApiHealthStatus {
@@ -121,13 +122,29 @@ async function requestJsonWithFallback<T>(path: string, init?: RequestInit): Pro
     try {
       response = await fetch(url, init);
     } catch (err) {
-      const detail = err instanceof Error ? err.message : 'Network error';
       const origin = getConfiguredApiOrigin();
-      const targetHint = origin || 'same-origin (/api/v1)';
-      throw new ApiError(
-        `Unable to reach MoonSafe API at ${targetHint} (${detail}). Connect a FastAPI backend URL in "API Setup" or set VITE_API_BASE_URL.`,
-        0,
-      );
+      const isLocalDev =
+        !origin &&
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+      if (isLocalDev && prefix === '/api/v1') {
+        try {
+          response = await fetch(`http://127.0.0.1:8000${prefix}${path}`, init);
+        } catch {
+          const detail = err instanceof Error ? err.message : 'Network error';
+          throw new ApiError(
+            `Unable to reach MoonSafe API at same-origin (/api/v1) (${detail}). Connect a FastAPI backend URL in "API Setup" or set VITE_API_BASE_URL.`,
+            0,
+          );
+        }
+      } else {
+        const detail = err instanceof Error ? err.message : 'Network error';
+        const targetHint = origin || 'same-origin (/api/v1)';
+        throw new ApiError(
+          `Unable to reach MoonSafe API at ${targetHint} (${detail}). Connect a FastAPI backend URL in "API Setup" or set VITE_API_BASE_URL.`,
+          0,
+        );
+      }
     }
 
     const contentType = response.headers.get('content-type') ?? '';
@@ -261,10 +278,17 @@ export async function uploadImage(
   signal?: AbortSignal,
 ): Promise<ImageUploadResponse> {
   const form = new FormData();
-  form.append('file', payload.file);
+  const safeFileBlob = new Blob([await payload.file.arrayBuffer()], {
+    type: payload.file.type || 'application/octet-stream',
+  });
+  form.append('file', safeFileBlob, payload.file.name);
   if (payload.manifest) {
-    form.append('manifest', payload.manifest);
+    const safeManifestBlob = new Blob([await payload.manifest.arrayBuffer()], {
+      type: payload.manifest.type || 'application/json',
+    });
+    form.append('manifest', safeManifestBlob, payload.manifest.name);
   }
+  form.append('overwrite', String(payload.overwrite ?? true));
 
   const inlineMeta: Record<string, unknown> = {};
   if (payload.sourceImageId?.trim()) {
@@ -316,25 +340,20 @@ export async function startProcessingJob(
   payload: JobCreateRequest,
   signal?: AbortSignal,
 ): Promise<JobCreateResponse> {
+  const { gemini_api_key, ...bodyPayload } = payload;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (gemini_api_key && gemini_api_key.trim()) {
+    headers['X-Gemini-Api-Key'] = gemini_api_key.trim();
+  }
   return requestJsonWithFallback<JobCreateResponse>('/jobs', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    headers,
+    body: JSON.stringify(bodyPayload),
     signal,
   });
 }
 
-export async function getJobStatus(
-  jobId: string,
-  signal?: AbortSignal,
-): Promise<JobStatusResponse> {
-  const raw = await requestJsonWithFallback<Record<string, unknown>>(
-    `/jobs/${encodeURIComponent(jobId)}`,
-    {
-      method: 'GET',
-      signal,
-    },
-  );
+function normalizeJobStatus(raw: Record<string, unknown>, fallbackJobId = ''): JobStatusResponse {
   const rawErr = raw.error;
   const normalizedError =
     typeof rawErr === 'string'
@@ -352,30 +371,71 @@ export async function getJobStatus(
       : undefined;
 
   return {
-    job_id: String(raw.job_id ?? jobId),
+    job_id: String(raw.job_id ?? fallbackJobId),
     image_id: String(raw.image_id ?? ''),
     status: (raw.status as JobStatusResponse['status']) ?? 'queued',
+    stage: typeof raw.stage === 'string' ? raw.stage : undefined,
     threshold_profile:
       (raw.threshold_profile as JobStatusResponse['threshold_profile']) ?? cfgProfile,
     thresholds: thresholdCfg,
     model_status: typeof raw.model_status === 'string' ? raw.model_status : undefined,
     model_version: typeof raw.model_version === 'string' ? raw.model_version : undefined,
     status_message: typeof raw.status_message === 'string' ? raw.status_message : undefined,
+    require_georeferencing:
+      typeof raw.require_georeferencing === 'boolean' ? raw.require_georeferencing : undefined,
     created_at: typeof raw.created_at === 'string' ? raw.created_at : undefined,
+    started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+    completed_at: typeof raw.completed_at === 'string' ? raw.completed_at : null,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
     error: normalizedError,
+    landing_advice_error:
+      raw.landing_advice_error &&
+      typeof raw.landing_advice_error === 'object' &&
+      'message' in raw.landing_advice_error
+        ? (raw.landing_advice_error as JobStatusResponse['landing_advice_error'])
+        : null,
   };
+}
+
+export async function listJobs(signal?: AbortSignal): Promise<JobStatusResponse[]> {
+  const raw = await requestJsonWithFallback<Record<string, unknown> | Record<string, unknown>[]>(
+    '/jobs',
+    { method: 'GET', signal },
+  );
+  const items = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray(raw.jobs)
+      ? (raw.jobs as Record<string, unknown>[])
+      : [];
+  return items.map((item) => normalizeJobStatus(item));
+}
+
+export async function getJobStatus(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<JobStatusResponse> {
+  const raw = await requestJsonWithFallback<Record<string, unknown>>(
+    `/jobs/${encodeURIComponent(jobId)}`,
+    {
+      method: 'GET',
+      signal,
+    },
+  );
+  return normalizeJobStatus(raw, jobId);
 }
 
 export async function getJobResults(
   jobId: string,
   signal?: AbortSignal,
 ): Promise<JobResultsResponse> {
-  return requestJsonWithFallback<JobResultsResponse>(
-    `/jobs/${encodeURIComponent(jobId)}/results`,
-    {
-      method: 'GET',
-      signal,
-    },
-  );
+  const raw = await requestJsonWithFallback<
+    JobResultsResponse & { threshold_config?: JobResultsResponse['thresholds'] }
+  >(`/jobs/${encodeURIComponent(jobId)}/results`, {
+    method: 'GET',
+    signal,
+  });
+  return {
+    ...raw,
+    thresholds: raw.thresholds ?? raw.threshold_config,
+  };
 }

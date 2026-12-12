@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/backend:/app \
     MOONSAFE_DATA_DIR=/data \
-    MOONSAFE_WEIGHTS_PATH=/models/moonsafe-yolov8n-lunar-10pct-5ep.pt
+    MOONSAFE_WEIGHTS_PATH=/models/moonsafe-yolov8n-lunar-100pct-v2.pt
 
 WORKDIR /app
 
@@ -19,7 +19,7 @@ RUN apt-get update \
 
 COPY backend /app/backend
 COPY ml /app/ml
-COPY models/moonsafe-yolov8n-lunar-10pct-5ep.pt /models/moonsafe-yolov8n-lunar-10pct-5ep.pt
+COPY models/moonsafe-yolov8n-lunar-100pct-v2.pt /models/moonsafe-yolov8n-lunar-100pct-v2.pt
 
 RUN mkdir -p /data /models
 

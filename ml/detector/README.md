@@ -7,11 +7,11 @@ shape with `estimated_size_m`, `size_uncertainty_m`, and `position` left unset
 
 ## Status & Honesty
 
-- **No pre-trained weights or benchmark metrics are shipped or fabricated.**
-- `check_inference_availability(config)` reports missing weights or missing
-  `torch`/`ultralytics` packages clearly, and `BoulderDetector.detect(...)`
-  raises `MissingWeightsError` (subclass of `FileNotFoundError`) when trained
-  weights are absent.
+- **No fabricated model weights or benchmark metrics are emitted at runtime.**
+  When `weights_path` is unset or missing, `check_inference_availability(config)`
+  reports missing weights clearly and `BoulderDetector.detect(...)` raises
+  `MissingWeightsError` (subclass of `FileNotFoundError`) rather than emitting
+  synthetic boxes.
 - `prepare_training_plan(train_config)` and `train_boulder_detector(train_config)`
   validate real prepared YOLO `data.yaml` + `.txt` labels and raise
   `DatasetUnavailableError` if labels are missing.
@@ -40,27 +40,29 @@ python -m ml.detector.train `
   --seed 42
 ```
 
-The five-epoch, 10% training-split default is an illustrative prototype
-experiment for CPU machines, not a tuned or validated training recipe. The
-validation and held-out test splits remain complete. Training and held-out evaluation must complete
-before reporting any metrics. Review `evaluation_report.json`, per-epoch
-training logs, confusion matrix, and plots together. The reported test metrics
-are from grouped-out source observations in this dataset only; they do not
-establish generalization to other NAC observations, mission safety, geographic
-accuracy, or physical boulder-size accuracy. Do not ship weights as validated
-product defaults without separate review.
+The default training configuration uses lunar small-object settings
+(`mosaic=0.0`, `erasing=0.0`, `scale=0.2`, `flipud=0.5`, `fliplr=0.5`,
+`cos_lr=True`, `optimizer="AdamW"`, `max_detections=1000`) so median `6x6` px
+LRO NAC boulders are not shrunk below feature stride or randomly erased during
+training. Validation and held-out test splits remain complete. Review
+`evaluation_report.json`, per-epoch training logs, confusion matrix, and plots
+together. The reported test metrics are from grouped-out source observations in
+this dataset only; they do not establish generalization to unseen lighting
+regimes, mission safety, geographic accuracy, or physical boulder-size accuracy.
 
-### Recorded local run (2026-11-27)
+### Recorded local runs
 
-An exploratory CPU run used Ultralytics 8.4.220, `yolov8n.pt`, 640 px input,
-batch size 8, seed 42, five epochs, and 10% of the train split (326 of 3,255
-tiles). The source-observation grouped splits had 702 validation and 700 held
-out test tiles with zero group leakage. On the test split (17,845 boxes), the
-measured metrics were precision 0.3032, recall 0.2924, mAP@0.5 0.1915, and
-mAP@0.5:0.95 0.0539. This result is weak and is not evidence of a deployable
-detector; the resulting checkpoint is not configured as the application
-default. It needs more curated training and independent evaluation before use
-for operational screening.
+- **Exploratory 10%-5ep baseline (`moonsafe-yolov8n-lunar-10pct-5ep.pt`)**:
+  5 epochs on 10% (326 train tiles), `mosaic=1.0`, `scale=0.5`, `erasing=0.4`.
+  Held-out test (700 tiles, 17,845 boxes, `imgsz=640`): precision `0.3032`,
+  recall `0.2924`, `mAP@0.5 = 0.1915`, `mAP@0.5:0.95 = 0.0539`.
+- **Upgraded 100% clean run (`models/moonsafe-yolov8n-lunar-100pct-v2.pt`)**:
+  trained across 100% of `lunar-yolo/train` (3,255 tiles across 41 observations)
+  with zero observation leakage and small-object hyperparameters. Held-out test
+  (700 tiles, `max_det=1000`): precision `0.5144`, recall `0.4439`,
+  `mAP@0.5 = 0.4309`, `mAP@0.5:0.95 = 0.1373` at `imgsz=640`; and precision
+  `0.5362`, recall `0.4857`, `mAP@0.5 = 0.4814`, `mAP@0.5:0.95 = 0.1577` at
+  `imgsz=800` (default tiled inference scale).
 
 ## Large-Image Sliced Inference & SAHI Evaluation
 

@@ -92,6 +92,7 @@ class _UltralyticsTilePredictor:
             "imgsz": config.image_size,
             "conf": config.confidence_threshold,
             "iou": config.iou_threshold,
+            "max_det": config.per_tile_max_detections,
             "classes": [config.boulder_class_id],
             "verbose": False,
         }

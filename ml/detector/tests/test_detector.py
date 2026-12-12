@@ -181,6 +181,50 @@ class SlicedInferenceAndMergingTests(unittest.TestCase):
         self.assertAlmostEqual(merged[0]["confidence"], 0.8)
         self.assertAlmostEqual(merged[0]["bbox_px"][0], (10.0 * 0.8 + 12.0 * 0.4) / 1.2, places=3)
 
+    def test_ultralytics_predictor_forwards_per_tile_max_det_and_defaults(self) -> None:
+        from ml.detector.inference import _UltralyticsTilePredictor
+
+        captured_kwargs: dict[str, object] = {}
+
+        class _FakeBoxes:
+            xyxy = []
+
+            def __len__(self) -> int:
+                return 0
+
+        class _FakeResult:
+            boxes = _FakeBoxes()
+
+        class _FakeYOLO:
+            def predict(self, **kwargs):  # type: ignore[no-untyped-def]
+                captured_kwargs.update(kwargs)
+                return [_FakeResult()]
+
+        predictor = _UltralyticsTilePredictor(Path("dummy.pt"))
+        predictor._model = _FakeYOLO()
+
+        import numpy as np
+
+        cfg = DetectorConfig(weights_path=None, model_version="v2")
+        self.assertEqual(cfg.tile_size, 512)
+        self.assertEqual(cfg.image_size, 800)
+        self.assertEqual(cfg.confidence_threshold, 0.25)
+        self.assertEqual(cfg.merge_strategy, "wbf")
+        self.assertEqual(cfg.max_detections, 10000)
+        self.assertEqual(cfg.per_tile_max_detections, 1000)
+
+        train_cfg = TrainConfig(dataset_path=".")
+        self.assertEqual(train_cfg.mosaic, 0.0)
+        self.assertEqual(train_cfg.erasing, 0.0)
+        self.assertEqual(train_cfg.optimizer, "AdamW")
+        self.assertEqual(train_cfg.max_detections, 1000)
+
+        tile = np.zeros((64, 64, 3), dtype=np.uint8)
+        self.assertEqual(predictor(tile, cfg), [])
+        self.assertEqual(captured_kwargs["max_det"], 1000)
+        self.assertEqual(captured_kwargs["imgsz"], 800)
+        self.assertEqual(captured_kwargs["conf"], 0.25)
+
 
 if __name__ == "__main__":
     unittest.main()

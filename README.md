@@ -46,8 +46,11 @@ pip install -r infra/requirements-backend.txt
 
 export PYTHONPATH=backend:.
 export MOONSAFE_DATA_DIR=./.moonsafe_data
-# Optional trained weights:
-# export MOONSAFE_WEIGHTS_PATH=./models/boulder_best.pt
+# Trained lunar boulder weights:
+# export MOONSAFE_WEIGHTS_PATH=./models/moonsafe-yolov8n-lunar-100pct-v2.pt
+# Optional Gemini Vision + ML Joint Landing Advisor (backend/moonsafe/landing/):
+# export GEMINI_API_KEY=your_gemini_api_key
+# export GEMINI_MODEL=gemini-3.8-flash
 
 uvicorn moonsafe.api.app:app --reload --host 0.0.0.0 --port 8000
 ```

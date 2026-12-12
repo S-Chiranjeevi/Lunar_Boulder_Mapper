@@ -1,0 +1,285 @@
+"""Unit tests for moonsafe.landing spatial extraction, Gemini client, and joint vetoes."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+_BACKEND_ROOT = _REPO_ROOT / "backend"
+if str(_BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_ROOT))
+
+from moonsafe.landing import (  # noqa: E402
+    GeminiAdvisorError,
+    GeminiLandingClient,
+    GeminiNotConfiguredError,
+    analyze_joint_landing_zones,
+    extract_ml_landing_candidates,
+    fuse_ml_and_gemini_decisions,
+    render_landing_briefing_png,
+)
+
+
+def _sample_metadata(*, frame: str = "image_px") -> dict:
+    meta = {
+        "image_id": "nac_test",
+        "source_image_id": "M123L",
+        "width_px": 400,
+        "height_px": 400,
+        "gsd_x_m_per_px": 0.5,
+        "gsd_y_m_per_px": 0.5,
+        "coverage": "valid",
+        "coordinate_frame": frame,
+        "image_to_lunar": None,
+    }
+    if frame == "lunar_local_m":
+        meta["image_to_lunar"] = {
+            "type": "affine_2d",
+            "units": "m",
+            "matrix": [[0.5, 0.0, 1000.0], [0.0, -0.5, 2000.0], [0.0, 0.0, 1.0]],
+            "reliable": True,
+        }
+    return meta
+
+
+def _fake_gemini_transport(payload_dict: dict):
+    def _transport(url, body, headers, timeout):  # type: ignore[no-untyped-def]
+        return {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": json.dumps(payload_dict)}],
+                    }
+                }
+            ]
+        }
+
+    return _transport
+
+
+class JointLandingAdvisorTests(unittest.TestCase):
+    def test_ml_extraction_ranks_boulder_free_region_above_hazardous_clusters(self) -> None:
+        meta = _sample_metadata()
+        # Crowd top-left quadrant (0..200, 0..200) with boulders; leave bottom-right clear.
+        detections = [
+            {
+                "detection_id": f"d_{i}",
+                "bbox_px": [30.0 + (i % 4) * 35.0, 30.0 + (i // 4) * 35.0, 38.0 + (i % 4) * 35.0, 38.0 + (i // 4) * 35.0],
+                "confidence": 0.8,
+                "estimated_size_m": 4.0,
+            }
+            for i in range(12)
+        ]
+        risk_grid = {
+            "cell_size_m": 20.0,
+            "coordinate_frame": "image_px",
+            "cells": [
+                {"cell_id": "c_tl", "x": 100.0, "y": 100.0, "bounds": [0.0, 0.0, 200.0, 200.0], "class": "unsafe"},
+                {"cell_id": "c_br", "x": 300.0, "y": 300.0, "bounds": [200.0, 200.0, 400.0, 400.0], "class": "safe"},
+            ],
+        }
+        ml = extract_ml_landing_candidates(meta, detections, risk_grid, pad_diameter=20.0, unit="m", num_candidates=4)
+        self.assertEqual(len(ml["candidates"]), 4)
+        top = ml["candidates"][0]
+        self.assertGreater(top["center_px"][0], 180.0)
+        self.assertGreater(top["center_px"][1], 180.0)
+        self.assertEqual(top["boulders_inside"], 0)
+        self.assertEqual(top["ml_verdict"], "clear")
+
+    def test_gemini_crater_veto_overrides_ml_boulder_free_pick(self) -> None:
+        ml_analysis = {
+            "pad_diameter": 25.0,
+            "unit": "m",
+            "coordinate_frame": "lunar_local_m",
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "ml_rank": 1,
+                    "center_px": [100.0, 100.0],
+                    "center_lunar_m": [1050.0, 1950.0],
+                    "radius_px_x": 25.0,
+                    "radius_px_y": 25.0,
+                    "boulders_inside": 0,
+                    "boulders_nearby_buffer": 0,
+                    "max_boulder_size_m": None,
+                    "cell_counts": {"safe": 4, "caution": 0, "unsafe": 0, "uncertain": 0},
+                    "ml_verdict": "clear",
+                    "ml_score": 98.0,
+                },
+                {
+                    "candidate_id": "L2",
+                    "ml_rank": 2,
+                    "center_px": [280.0, 280.0],
+                    "center_lunar_m": [1140.0, 1860.0],
+                    "radius_px_x": 25.0,
+                    "radius_px_y": 25.0,
+                    "boulders_inside": 0,
+                    "boulders_nearby_buffer": 1,
+                    "max_boulder_size_m": None,
+                    "cell_counts": {"safe": 3, "caution": 1, "unsafe": 0, "uncertain": 0},
+                    "ml_verdict": "caution",
+                    "ml_score": 84.0,
+                },
+            ],
+        }
+        gemini_resp = {
+            "scene_terrain_summary": "Mare plain with steep fresh crater rim near L1.",
+            "recommended_candidate_id": "L2",
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "gemini_score": 18.0,
+                    "verdict": "veto",
+                    "terrain_type": "crater wall",
+                    "slope_shadow_risk": "high",
+                    "crater_hazard": "high",
+                    "surface_roughness": "rough",
+                    "visual_hazards": ["steep crater wall", "deep shadow"],
+                    "reasoning": "Zero boulders detected, but L1 sits on a steep crater rim.",
+                },
+                {
+                    "candidate_id": "L2",
+                    "gemini_score": 90.0,
+                    "verdict": "recommended",
+                    "terrain_type": "flat mare",
+                    "slope_shadow_risk": "low",
+                    "crater_hazard": "low",
+                    "surface_roughness": "smooth",
+                    "visual_hazards": [],
+                    "reasoning": "Uniform smooth mare regolith away from craters.",
+                },
+            ],
+        }
+        joint = fuse_ml_and_gemini_decisions(ml_analysis, gemini_resp, ml_weight=0.55)
+        self.assertEqual(joint["ml_solo_winner_id"], "L1")
+        self.assertEqual(joint["joint_winner_id"], "L2")
+        self.assertTrue(joint["decision_changed_by_gemini"])
+        self.assertEqual(joint["consensus_status"], "joint_recommended")
+
+        l1 = next(c for c in joint["candidates"] if c["candidate_id"] == "L1")
+        self.assertTrue(l1["gemini_veto"])
+        self.assertEqual(l1["vetoed_by"], "gemini")
+        self.assertEqual(l1["final_verdict"], "unsafe")
+        self.assertLessEqual(l1["joint_score"], 39.0)
+
+    def test_ml_unsafe_veto_blocks_optimistic_gemini_score(self) -> None:
+        ml_analysis = {
+            "pad_diameter": 25.0,
+            "unit": "m",
+            "coordinate_frame": "image_px",
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "ml_rank": 1,
+                    "center_px": [120.0, 120.0],
+                    "boulders_inside": 5,
+                    "cell_counts": {"safe": 0, "caution": 0, "unsafe": 2, "uncertain": 0},
+                    "ml_verdict": "unsafe",
+                    "ml_score": 15.0,
+                }
+            ],
+        }
+        gemini_resp = {
+            "scene_terrain_summary": "Smooth-looking plain from overview scale.",
+            "recommended_candidate_id": "L1",
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "gemini_score": 92.0,
+                    "verdict": "recommended",
+                    "terrain_type": "mare",
+                    "slope_shadow_risk": "low",
+                    "crater_hazard": "low",
+                    "surface_roughness": "smooth",
+                    "visual_hazards": [],
+                    "reasoning": "No large craters seen.",
+                }
+            ],
+        }
+        joint = fuse_ml_and_gemini_decisions(ml_analysis, gemini_resp, ml_weight=0.55)
+        self.assertEqual(joint["consensus_status"], "no_mutually_safe_zone")
+        self.assertTrue(joint["candidates"][0]["ml_veto"])
+        self.assertEqual(joint["candidates"][0]["vetoed_by"], "ml")
+        self.assertEqual(joint["candidates"][0]["final_verdict"], "unsafe")
+
+    def test_missing_gemini_key_raises_without_fabricating_advice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "nac.png"
+            Image.new("L", (400, 400), color=120).save(img_path)
+            with patch.dict(os.environ, {"MOONSAFE_DISABLE_DOTENV": "1"}, clear=True):
+                with self.assertRaises(GeminiNotConfiguredError):
+                    analyze_joint_landing_zones(
+                        image_path=str(img_path),
+                        image_metadata=_sample_metadata(),
+                        detections=[],
+                        risk_grid=None,
+                    )
+
+    def test_full_joint_analysis_with_briefing_png_and_mock_transport(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "nac.png"
+            Image.new("I;16", (400, 400), color=18000).save(img_path)
+            meta = _sample_metadata(frame="lunar_local_m")
+            mock_gemini = {
+                "scene_terrain_summary": "Gentle lunar regolith with minor cratering.",
+                "recommended_candidate_id": "L1",
+                "candidates": [
+                    {
+                        "candidate_id": f"L{i}",
+                        "gemini_score": 88.0 - i * 4.0,
+                        "verdict": "recommended" if i == 1 else "conditional",
+                        "terrain_type": "mare",
+                        "slope_shadow_risk": "low",
+                        "crater_hazard": "low",
+                        "surface_roughness": "smooth",
+                        "visual_hazards": [],
+                        "reasoning": "Clear pad",
+                    }
+                    for i in range(1, 5)
+                ],
+            }
+            client = GeminiLandingClient(
+                api_key="test-key",
+                model="gemini-3.8-flash",
+                transport=_fake_gemini_transport(mock_gemini),
+            )
+            result = analyze_joint_landing_zones(
+                image_path=str(img_path),
+                image_metadata=meta,
+                detections=[],
+                risk_grid=None,
+                gemini_client=client,
+            )
+            self.assertTrue(result["screening_only"])
+            self.assertEqual(result["consensus_status"], "joint_recommended")
+            self.assertEqual(result["joint_winner_id"], "L1")
+            self.assertEqual(result["gemini_model"], "gemini-3.8-flash")
+            self.assertEqual(len(result["candidates"]), 4)
+            self.assertIsNotNone(result["candidates"][0]["center_lunar_m"])
+
+    def test_briefing_png_and_bad_json_handling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "nac.png"
+            Image.new("L", (400, 400), color=140).save(img_path)
+            ml = extract_ml_landing_candidates(_sample_metadata(), [], None)
+            png_bytes = render_landing_briefing_png(str(img_path), [], ml["candidates"])
+            self.assertTrue(png_bytes.startswith(b"\x89PNG"))
+
+            bad_client = GeminiLandingClient(
+                api_key="test-key",
+                transport=lambda u, b, h, t: {"candidates": [{"content": {"parts": [{"text": "not-json"}]}}]},
+            )
+            with self.assertRaises(GeminiAdvisorError):
+                bad_client.evaluate_candidates(png_bytes, _sample_metadata(), ml["candidates"])
+
+
+if __name__ == "__main__":
+    unittest.main()

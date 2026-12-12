@@ -27,6 +27,13 @@ def run_training(
     seed: int,
     workers: int,
     fraction: float,
+    learning_rate: float | None = 0.0004,
+    warmup_epochs: float = 0.0,
+    mosaic: float = 0.0,
+    scale: float = 0.2,
+    erasing: float = 0.0,
+    max_detections: int = 1000,
+    optimizer: str = "AdamW",
 ) -> dict[str, Any]:
     """Train with the prepared train/val splits, then measure held-out test metrics."""
     from ultralytics import YOLO  # type: ignore[import-not-found]
@@ -59,6 +66,13 @@ def run_training(
         device=device,
         project_dir=project,
         run_name=run_name,
+        learning_rate=learning_rate,
+        warmup_epochs=warmup_epochs,
+        mosaic=mosaic,
+        scale=scale,
+        erasing=erasing,
+        max_detections=max_detections,
+        optimizer=optimizer,
         seed=seed,
         workers=workers,
         fraction=fraction,
@@ -76,6 +90,7 @@ def run_training(
         batch=batch,
         device=device,
         workers=workers,
+        max_det=max_detections,
         plots=True,
         project=str(project),
         name=f"{run_name}-test",
@@ -103,7 +118,14 @@ def run_training(
             "seed": seed,
             "workers": workers,
             "training_fraction": fraction,
-            "close_mosaic_epochs": min(10, max(0, epochs - 1)),
+            "optimizer": optimizer,
+            "learning_rate": learning_rate,
+            "warmup_epochs": warmup_epochs,
+            "mosaic": mosaic,
+            "scale": scale,
+            "erasing": erasing,
+            "max_det": max_detections,
+            "close_mosaic_epochs": 0 if mosaic <= 0.0 else min(10, max(0, epochs - 1)),
             "train_images_available": dataset_summary.train_images,
             "train_images_used": max(1, round(dataset_summary.train_images * fraction)),
             "validation_images": dataset_summary.val_images,
@@ -151,9 +173,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--fraction",
         type=float,
-        default=0.1,
+        default=1.0,
         help="Fraction of the train split to use; validation and test remain complete.",
     )
+    parser.add_argument("--lr0", type=float, default=0.0004)
+    parser.add_argument("--warmup-epochs", type=float, default=0.0)
+    parser.add_argument("--mosaic", type=float, default=0.0)
+    parser.add_argument("--scale", type=float, default=0.2)
+    parser.add_argument("--erasing", type=float, default=0.0)
+    parser.add_argument("--max-det", type=int, default=1000)
+    parser.add_argument("--optimizer", default="AdamW")
     args = parser.parse_args(argv)
     if args.epochs <= 0 or args.image_size <= 0 or args.batch <= 0:
         parser.error("epochs, image-size, and batch must be positive")
@@ -172,6 +201,13 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         workers=args.workers,
         fraction=args.fraction,
+        learning_rate=args.lr0,
+        warmup_epochs=args.warmup_epochs,
+        mosaic=args.mosaic,
+        scale=args.scale,
+        erasing=args.erasing,
+        max_detections=args.max_det,
+        optimizer=args.optimizer,
     )
     print(json.dumps(report, indent=2))
     return 0

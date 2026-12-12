@@ -17,8 +17,10 @@ and pluggable detector and risk-grid modules.
 - `GET /api/images/{image_id}` — fetch one image's `ImageMetadata`.
 - `GET /api/images/{image_id}/preview?max_dim=1024` — render a browser-ready
   PNG preview (including 16-bit/float TIFF normalization).
-- `POST /api/jobs` — enqueue a background detection + geospatial + risk-grid
-  job (`202 Accepted`) outside the request-response path.
+- `POST /api/jobs` — enqueue a unified background detection (`YOLOv8n`) +
+  geospatial + risk-grid + optional Gemini landing consensus job (`202 Accepted`)
+  outside the request-response path. Pass `X-Gemini-Api-Key` optionally for
+  memory-only per-scan consensus, or configure `GEMINI_API_KEY` in `.env`.
 - `GET /api/jobs` — list jobs with status summaries.
 - `GET /api/jobs/{job_id}` — poll job status (`queued | running | completed | failed`).
 - `GET /api/jobs/{job_id}/results` — fetch completed `image_metadata`,
@@ -26,6 +28,14 @@ and pluggable detector and risk-grid modules.
   explicit `units` / `coordinate_frame`.
 - `PATCH /api/jobs/{job_id}/thresholds` — recalculate `risk_grid` from stored
   detections without rerunning YOLO detection.
+- `GET /api/gemini/status` — inspect whether a default server `GEMINI_API_KEY`
+  and `GEMINI_MODEL` are configured (without exposing the secret key).
+- `POST /api/jobs/{job_id}/landing-advice` & `GET /api/jobs/{job_id}/landing-advice` —
+  combine ML boulder + `RiskGrid` candidate scoring with Gemini multimodal terrain
+  inspection and mutual safety vetoes (`503 gemini_not_configured` if neither
+  `GEMINI_API_KEY` nor `X-Gemini-Api-Key` is provided; `502` / `401`
+  `gemini_advisor_failed` if the Gemini request fails). API keys supplied via
+  `X-Gemini-Api-Key` are used in-memory only and never persisted to job JSON.
 
 ## Design Notes
 
@@ -41,10 +51,12 @@ and pluggable detector and risk-grid modules.
   `unsupported_imagery` (`422`), `missing_model_weights` (`503`),
   `unavailable_georeferencing` (`422` when `require_georeferencing=true`), and
   `risk_module_unavailable` (`503`).
-- **Bundled prototype detector**: The backend Docker image includes a CPU-only
-  PyTorch/Ultralytics runtime, the `moonsafe.detect` adapter, and the
-  experimental checkpoint at `/models/moonsafe-yolov8n-lunar-10pct-5ep.pt`.
-  `MOONSAFE_WEIGHTS_PATH` can point to a replacement checkpoint. This model's
-  held-out results are weak (mAP50 0.1915, mAP50-95 0.0539); it is wired for
-  prototype screening only, not validated safety guidance. See
-  `models/README.md` for source and evaluation details.
+- **Bundled lunar boulder detector**: The backend Docker image includes a
+  CPU-only PyTorch/Ultralytics runtime, the `moonsafe.detect` adapter, and the
+  checkpoint at `/models/moonsafe-yolov8n-lunar-100pct-v2.pt` (trained across
+  100% of MoonSafe's zero-leakage lunar BOULDERING split: held-out `test`
+  `mAP50 = 0.4814` at `imgsz=800`, `0.4309` at `imgsz=640`, up from `0.1915`).
+  `MOONSAFE_WEIGHTS_PATH` can point to a replacement checkpoint. MoonSafe
+  detections remain prototype screening aids (`screening_only: true`), not
+  validated mission safety guidance. See `models/README.md` for provenance and
+  evaluation details.

@@ -113,3 +113,23 @@ class InvalidThresholdConfigError(MoonSafeAPIError):
 
     def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
         super().__init__("invalid_threshold_config", message, status_code=422, details=details)
+
+
+class GeminiNotConfiguredError(MoonSafeAPIError):
+    """Raised when Gemini landing-advisor analysis is requested without an API key."""
+
+    def __init__(self, message: str, *, details: dict[str, Any] | None = None) -> None:
+        super().__init__("gemini_not_configured", message, status_code=503, details=details)
+
+
+class GeminiAdvisorError(MoonSafeAPIError):
+    """Raised when the upstream Gemini API request fails or returns invalid schema."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 502,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__("gemini_advisor_failed", message, status_code=status_code, details=details)
