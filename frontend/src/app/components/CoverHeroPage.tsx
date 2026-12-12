@@ -90,7 +90,11 @@ export function CoverHeroPage({
         className="absolute inset-0 w-full h-full object-cover brightness-95 contrast-110 saturate-[0.6]"
       />
       <div
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#03060c]/85 via-[#071122]/20 to-[#03060c]/55"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#03060c] via-[#071122]/35 to-[#03060c]/65"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-[#03060c]/95 via-[#03060c]/70 to-transparent md:hidden"
         aria-hidden="true"
       />
 
@@ -119,7 +123,7 @@ export function CoverHeroPage({
       </div>
 
       {/* Navbar */}
-      <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-5 sm:px-8 py-5">
+      <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
         {/* Logo (Left) */}
         <div className="flex items-center gap-2 text-white font-medium text-base tracking-tight">
           <InfinityIcon size={22} strokeWidth={1.5} className="text-slate-200" />
@@ -242,7 +246,7 @@ export function CoverHeroPage({
 
       {/* Mobile Menu Drawer */}
       {menuOpen && (
-        <div className="absolute top-[72px] left-4 right-4 z-30 md:hidden liquid-glass bg-[#060d1b]/90 rounded-2xl p-4 flex flex-col gap-1">
+        <div className="absolute top-[calc(4.25rem+env(safe-area-inset-top))] left-4 right-4 z-30 md:hidden liquid-glass bg-[#060d1b]/95 rounded-2xl p-4 flex flex-col gap-1 max-h-[calc(100dvh-6rem)] overflow-y-auto shadow-2xl">
           <button
             type="button"
             onClick={() => {
@@ -313,23 +317,23 @@ export function CoverHeroPage({
       )}
 
       {/* Hero Content (Bottom-Left) */}
-      <section className="absolute bottom-0 left-0 z-20 px-6 sm:px-12 pb-8 sm:pb-12 max-w-2xl">
-        <p className="font-mono text-[11px] tracking-[0.2em] uppercase text-slate-400 mb-3">
+      <section className="absolute bottom-0 left-0 right-0 sm:right-auto z-20 px-5 sm:px-12 pb-[calc(1.75rem+env(safe-area-inset-bottom))] sm:pb-12 max-w-2xl">
+        <p className="font-mono text-[10px] sm:text-[11px] tracking-[0.18em] sm:tracking-[0.2em] uppercase text-slate-300/90 sm:text-slate-400 mb-2.5 sm:mb-3">
           LRO Reconnaissance Orbiter // Joint ML + Gemini Vision
         </p>
-        <h1 className="text-white text-4xl sm:text-5xl lg:text-[3.5rem] font-medium leading-tight tracking-tight mb-4">
+        <h1 className="text-white text-[2rem] sm:text-5xl lg:text-[3.5rem] font-medium leading-[1.12] sm:leading-tight tracking-tight mb-3 sm:mb-4">
           Mapping Safe Lunar Touchdowns
         </h1>
-        <p className="text-slate-300/75 text-sm leading-relaxed mb-7 max-w-md">
+        <p className="text-slate-200/85 sm:text-slate-300/75 text-xs sm:text-sm leading-relaxed mb-5 sm:mb-7 max-w-md">
           Automated boulder detection and terrain hazard screening from LRO Narrow Angle Camera
           imagery—combining YOLOv8 detections with Gemini Vision consensus for safer lunar landing
           zones.
         </p>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={onOpenMap}
-            className="bg-white text-black text-sm sm:text-base font-medium px-6 sm:px-7 py-3 rounded-full hover:bg-white/90 transition-colors cursor-pointer"
+            className="bg-white text-black text-sm sm:text-base font-medium px-5 sm:px-7 py-2.5 sm:py-3 rounded-full hover:bg-white/90 transition-colors cursor-pointer"
           >
             Launch Hazard Mapper
           </button>
@@ -346,7 +350,7 @@ export function CoverHeroPage({
           <button
             type="button"
             onClick={() => setDiscoverOpen(true)}
-            className="liquid-glass text-white text-sm sm:text-base font-medium px-6 sm:px-7 py-3 rounded-full hover:bg-white/5 transition-colors cursor-pointer"
+            className="liquid-glass text-white text-sm sm:text-base font-medium px-5 sm:px-7 py-2.5 sm:py-3 rounded-full hover:bg-white/5 transition-colors cursor-pointer"
           >
             Discover How
           </button>

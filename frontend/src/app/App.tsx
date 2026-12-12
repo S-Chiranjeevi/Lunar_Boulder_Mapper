@@ -959,7 +959,7 @@ export function App() {
   return (
     <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#000000] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar (NASA matte-carbon & vermilion) */}
-      <header className="h-12 shrink-0 px-2.5 sm:px-3.5 border-b border-white/[0.14] bg-[#111317]/95 flex items-center justify-between gap-1.5 sm:gap-3 z-40">
+      <header className="min-h-12 shrink-0 px-2.5 sm:px-3.5 pt-[env(safe-area-inset-top)] border-b border-white/[0.14] bg-[#111317]/95 flex items-center justify-between gap-1.5 sm:gap-3 z-40">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <button
             type="button"
@@ -1124,7 +1124,7 @@ export function App() {
         {/* Background Canvas Layer */}
         <div
           className={`absolute inset-0 z-0 transition-all duration-200 ${
-            viewMode === '2d_map' && railVisible ? 'lg:pr-[364px]' : ''
+            viewMode === '2d_map' && railVisible ? 'pb-[52dvh] lg:pb-0 lg:pr-[364px]' : ''
           }`}
         >
           {viewMode === '3d_orbit' && (
