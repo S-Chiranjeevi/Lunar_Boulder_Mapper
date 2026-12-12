@@ -12,6 +12,7 @@ import type {
   LandingAdvice,
   LandingCandidate,
 } from '../../app/types/contracts';
+import { clampFinite } from './coordinates';
 import type { LandingAdvisoryPayload } from './types';
 
 interface LandingAdvisorPanelProps {
@@ -107,7 +108,9 @@ export function LandingAdvisorPanel({
           <span>Pad Diameter ({unit})</span>
           <select
             value={padDiameter}
-            onChange={(e) => setPadDiameter(Number(e.target.value))}
+            onChange={(e) =>
+              setPadDiameter(clampFinite(Number(e.target.value), 1, 1000, defaultPadDiameter))
+            }
             disabled={disabled || isLoading}
             className="ms-input py-1 px-2 text-xs font-mono"
           >
@@ -130,8 +133,10 @@ export function LandingAdvisorPanel({
 
         <label className="flex flex-col gap-1 text-[11px] text-[#a8a498]">
           <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>ML Weight {mlWeightPct}%</span>
-            <span className="text-[var(--ms-accent)]">Gemini Weight {geminiWeightPct}%</span>
+            <span>ML Weight {mlWeightPct.toFixed(1)}%</span>
+            <span className="text-[var(--ms-accent)]">
+              Gemini Weight {geminiWeightPct.toFixed(1)}%
+            </span>
           </div>
           <input
             type="range"
@@ -139,7 +144,7 @@ export function LandingAdvisorPanel({
             max={0.8}
             step={0.05}
             value={mlWeight}
-            onChange={(e) => setMlWeight(Number(e.target.value))}
+            onChange={(e) => setMlWeight(clampFinite(Number(e.target.value), 0.2, 0.8, 0.55))}
             disabled={disabled || isLoading}
             className="accent-[#d9905b]"
           />

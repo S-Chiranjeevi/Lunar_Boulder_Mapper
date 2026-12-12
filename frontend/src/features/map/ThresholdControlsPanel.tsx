@@ -6,6 +6,7 @@ import {
   type ThresholdProfile,
 } from '../../app/types/contracts';
 import { recommendVehicleThresholds } from './api';
+import { clampFinite } from './coordinates';
 import type {
   ThresholdChatTurn,
   ThresholdRecalcPayload,
@@ -439,7 +440,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             step={0.1}
             value={cautionSizeM}
             onChange={(e) => {
-              const next = Number(e.target.value);
+              const next = clampFinite(Number(e.target.value), 0.25, 8.0, 0.5);
               setProfile('custom');
               setCautionSizeM(next);
               if (unsafeSizeM < next) setUnsafeSizeM(next);
@@ -463,9 +464,9 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             step={0.1}
             value={unsafeSizeM}
             onChange={(e) => {
-              const next = Number(e.target.value);
+              const next = clampFinite(Number(e.target.value), Math.max(cautionSizeM, 0.5), 10.0, Math.max(cautionSizeM, 1.0));
               setProfile('custom');
-              setUnsafeSizeM(Math.max(cautionSizeM, next));
+              setUnsafeSizeM(next);
             }}
             className="ms-slider w-full"
           />
@@ -487,7 +488,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             value={maxDensityPer100m2}
             onChange={(e) => {
               setProfile('custom');
-              setMaxDensityPer100m2(Number(e.target.value));
+              setMaxDensityPer100m2(clampFinite(Number(e.target.value), 0.5, 15.0, 3.0));
             }}
             className="ms-slider w-full"
           />
@@ -498,7 +499,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
           <div className="flex items-center justify-between text-sm lg:text-xs">
             <span className="text-slate-100 lg:text-slate-200 font-medium">Confidence Cutoff</span>
             <span className="font-mono font-semibold text-sky-400 tabular-nums">
-              {Math.round(localConf * 100)}%
+              {(localConf * 100).toFixed(1)}%
             </span>
           </div>
           <input
@@ -508,7 +509,7 @@ function saveStoredVehicleCache(cache: Map<string, ThresholdRecommendResponse>):
             step={0.05}
             value={localConf}
             onChange={(e) => {
-              const next = Number(e.target.value);
+              const next = clampFinite(Number(e.target.value), 0.1, 0.9, 0.25);
               setLocalConf(next);
               onConfidenceCutoffChange?.(next);
             }}

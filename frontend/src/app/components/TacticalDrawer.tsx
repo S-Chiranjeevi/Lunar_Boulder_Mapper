@@ -224,7 +224,7 @@ export function TacticalDrawer({
       </div>
 
       {/* 4 HUD Tabs */}
-      <div className="grid grid-cols-4 border-b border-slate-800/90 bg-[#070d19]/70 font-mono text-xs sm:text-sm lg:text-[10px]">
+      <div className="grid grid-cols-4 border-b border-slate-800/90 bg-[#070d19]/70 font-mono text-xs sm:text-sm lg:text-[9.5px]">
         {(
           [
             { id: 'overview', label: 'OVERVIEW' },
@@ -237,7 +237,7 @@ export function TacticalDrawer({
             key={tab.id}
             type="button"
             onClick={() => onChangeHudTab(tab.id)}
-            className={`px-1.5 py-4 lg:px-1 lg:py-2.5 border-b-2 transition-colors cursor-pointer truncate ${
+            className={`px-1 py-4 lg:px-0.5 lg:py-2.5 border-b-2 transition-colors cursor-pointer truncate ${
               hudTab === tab.id
                 ? 'border-sky-400 text-sky-200 font-semibold bg-sky-500/10'
                 : 'border-transparent text-slate-300 lg:text-slate-400 hover:text-white lg:hover:text-slate-200'
@@ -354,7 +354,7 @@ export function TacticalDrawer({
                     <span className="text-slate-400">
                       Spacing:{' '}
                       <strong className="text-slate-200">
-                        {csfd.meanSpacingM !== null ? `${csfd.meanSpacingM.toFixed(1)} m` : '—'}
+                        {csfd.meanSpacingM !== null ? `${csfd.meanSpacingM.toFixed(2)} m` : '—'}
                       </strong>
                     </span>
                     <span className="text-slate-400">
@@ -405,12 +405,12 @@ export function TacticalDrawer({
                           <MapPin className="w-3.5 h-3.5 text-[#10b981] shrink-0" />
                           <span className="font-mono font-bold text-white">{zone.rank}</span>
                           <span className="text-[#10b981] font-mono font-semibold">
-                            {zone.safePct.toFixed(0)}% clear
+                            {zone.safePct.toFixed(1)}% clear
                           </span>
                         </span>
                         <span className="font-mono text-[10px] text-slate-300 shrink-0">
                           {zone.nearestBoulderM !== null
-                            ? `${zone.nearestBoulderM.toFixed(1)} m clearance`
+                            ? `${zone.nearestBoulderM.toFixed(2)} m clearance`
                             : 'No boulders'}
                         </span>
                       </button>
@@ -635,8 +635,30 @@ export function TacticalDrawer({
                   <input
                     type="number"
                     step="0.05"
+                    min={0.01}
+                    max={500}
                     value={gsdInput}
-                    min={0.01} onChange={(e) => { const v = e.target.value; if (v === "") { onChangeGsdInput(""); return; } const n = Number(v); onChangeGsdInput(Number.isFinite(n) && n <= 0 ? "0.01" : v); }}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === '') {
+                        onChangeGsdInput('');
+                        return;
+                      }
+                      const n = Number(v);
+                      if (!Number.isFinite(n) || n <= 0 || Object.is(n, -0)) {
+                        onChangeGsdInput('0.01');
+                        return;
+                      }
+                      onChangeGsdInput(n > 500 ? '500.00' : v);
+                    }}
+                    onBlur={() => {
+                      const n = Number(gsdInput);
+                      if (!gsdInput.trim() || !Number.isFinite(n) || n <= 0) {
+                        onChangeGsdInput('0.50');
+                      } else {
+                        onChangeGsdInput(Math.max(0.01, Math.min(500, n)).toFixed(2));
+                      }
+                    }}
                     className="ms-input py-2 lg:py-1 px-2.5 lg:px-2 text-sm lg:text-xs font-mono"
                   />
                 </label>
@@ -831,7 +853,7 @@ export function TacticalDrawer({
                       className="text-left px-2.5 py-2 rounded-[4px] border border-white/10 bg-black/45 hover:border-[#d83933]/70 text-[11px] font-mono cursor-pointer flex justify-between"
                     >
                       <span className="text-sky-300 truncate">{det.detection_id}</span>
-                      <span className="text-slate-200">{(det.confidence * 100).toFixed(0)}%</span>
+                      <span className="text-slate-200">{(det.confidence * 100).toFixed(1)}%</span>
                     </button>
                   ))}
                 </div>

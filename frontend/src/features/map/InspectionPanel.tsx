@@ -6,6 +6,7 @@ import type {
   RiskGrid,
   ThresholdProfile,
 } from '../../app/types/contracts';
+import { clampFinite } from './coordinates';
 import type { SelectedMapFeature } from './types';
 
 interface InspectionPanelProps {
@@ -156,7 +157,7 @@ export function InspectionPanel({
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-300">Sun Elevation Angle</span>
                   <span className="font-mono text-white font-semibold">
-                    {sunElevationDeg}°
+                    {sunElevationDeg.toFixed(1)}°
                   </span>
                 </div>
                 <input
@@ -165,13 +166,15 @@ export function InspectionPanel({
                   max={45}
                   step={1}
                   value={sunElevationDeg}
-                  onChange={(e) => setSunElevationDeg(Number(e.target.value))}
+                  onChange={(e) =>
+                    setSunElevationDeg(clampFinite(Number(e.target.value), 5, 45, 15))
+                  }
                   className="w-full accent-[#d83933] cursor-pointer"
                 />
                 <div className="flex justify-between font-mono text-[9px] text-slate-500">
-                  <span>5° (South Pole)</span>
-                  <span>15° default</span>
-                  <span>45°</span>
+                  <span>5.0° (South Pole)</span>
+                  <span>15.0° default</span>
+                  <span>45.0°</span>
                 </div>
               </label>
 

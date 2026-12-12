@@ -404,14 +404,14 @@ function buildLzBadgeIcon(
   const bg = selected ? '#10b981' : '#111317';
   const text = selected ? '#061510' : '#ffffff';
   const accent = selected ? '#061510' : '#10b981';
-  const pctLabel = `${Math.round(safePct)}%`;
+  const pctLabel = `${safePct.toFixed(1)}%`;
   const { normLat, normLng } = normalizeLatLngInBounds(pos, bounds);
-  const ax = normLng < 0.15 ? 0 : normLng > 0.85 ? 78 : 39;
+  const ax = normLng < 0.15 ? 0 : normLng > 0.85 ? 84 : 42;
   const ay = normLat > 0.84 ? -10 : 30;
 
   return L.divIcon({
     className: '',
-    iconSize: [78, 22],
+    iconSize: [84, 22],
     iconAnchor: [ax, ay],
     html: `<div style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:3px;background:${bg};border:1.5px solid ${border};color:${text};font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;letter-spacing:0.06em;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.65);cursor:pointer;"><span style="width:6px;height:6px;border-radius:9999px;background:${accent};display:inline-block;"></span><span>${rank}</span><span style="opacity:0.85;font-weight:600;">${pctLabel}</span></div>`,
   });
@@ -424,15 +424,15 @@ function buildDivertBadgeIcon(
 ): L.DivIcon {
   const border = selected ? '#ffffff' : '#10b981';
   const bg = selected ? 'rgba(6, 28, 21, 0.96)' : 'rgba(17, 19, 23, 0.94)';
-  const hdg = `${Math.round(corridor.headingDeg).toString().padStart(3, '0')}°`;
+  const hdg = `${corridor.headingDeg.toFixed(1)}°`;
   const { normLat, normLng } = normalizeLatLngInBounds(corridor.midpointLatLng, bounds);
-  const ax = normLng < 0.22 ? 0 : normLng > 0.78 ? 188 : 94;
+  const ax = normLng < 0.22 ? 0 : normLng > 0.78 ? 204 : 102;
   const ay = normLat < 0.1 ? 24 : normLat > 0.9 ? -4 : 11;
   return L.divIcon({
     className: '',
-    iconSize: [188, 22],
+    iconSize: [204, 22],
     iconAnchor: [ax, ay],
-    html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:3px;background:${bg};border:1px solid ${border};color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;font-weight:600;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.7);cursor:pointer;"><span style="color:#10b981;font-weight:700;">${corridor.zoneId}</span><span>ΔR ${corridor.deltaRM.toFixed(0)}m</span><span style="color:#94a3b8;">·</span><span>${hdg}</span><span style="color:#94a3b8;">·</span><span style="color:#38bdf8;">Δv ${corridor.deltaVMps.toFixed(2)}m/s</span></div>`,
+    html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:3px;background:${bg};border:1px solid ${border};color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;font-weight:600;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.7);cursor:pointer;"><span style="color:#10b981;font-weight:700;">${corridor.zoneId}</span><span>ΔR ${corridor.deltaRM.toFixed(2)}m</span><span style="color:#94a3b8;">·</span><span>${hdg}</span><span style="color:#94a3b8;">·</span><span style="color:#38bdf8;">Δv ${corridor.deltaVMps.toFixed(2)}m/s</span></div>`,
   });
 }
 
@@ -449,6 +449,15 @@ function buildCrossSectionTickIcon(
     iconSize: [44, 16],
     iconAnchor: [ax, ay],
     html: `<div style="display:inline-block;padding:1px 4px;border-radius:2px;background:rgba(17,19,23,0.9);border:1px solid rgba(56,189,248,0.55);color:#7dd3fc;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:600;white-space:nowrap;">${label}</div>`,
+  });
+}
+
+function buildPinHandleIcon(fillColor: string, ringColor: string): L.DivIcon {
+  return L.divIcon({
+    className: '',
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
+    html: `<div style="width:14px;height:14px;border-radius:9999px;background:${fillColor};border:2px solid ${ringColor};box-shadow:0 2px 8px rgba(0,0,0,0.75);cursor:grab;"></div>`,
   });
 }
 
@@ -497,6 +506,8 @@ export function LeafletMapCanvas({
   const [internalSelectedLzId, setInternalSelectedLzId] = useState<string | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const outOfBoundsTimerRef = useRef<number | null>(null);
+  const cursorRafRef = useRef<number | null>(null);
+  const pendingCursorRef = useRef<{ lat: number; lng: number } | null>(null);
   const combinedFitNonce = localFitNonce + fitSignal;
 
   useEffect(() => {
@@ -504,8 +515,22 @@ export function LeafletMapCanvas({
       if (outOfBoundsTimerRef.current !== null) {
         window.clearTimeout(outOfBoundsTimerRef.current);
       }
+      if (cursorRafRef.current !== null) {
+        window.cancelAnimationFrame(cursorRafRef.current);
+      }
     };
   }, []);
+
+  function scheduleCursorMove(lat: number, lng: number) {
+    pendingCursorRef.current = { lat, lng };
+    if (cursorRafRef.current !== null) return;
+    cursorRafRef.current = window.requestAnimationFrame(() => {
+      cursorRafRef.current = null;
+      if (pendingCursorRef.current) {
+        setCursor(pendingCursorRef.current);
+      }
+    });
+  }
 
   const activeSelectedLzId =
     selectedLandingZoneId !== undefined ? selectedLandingZoneId : internalSelectedLzId;
@@ -634,6 +659,30 @@ export function LeafletMapCanvas({
     }
     setOutOfBoundsWarning(null);
     setCrossSectionPoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
+  }
+
+  function handleDragExistingPin(
+    kind: 'traverse' | 'crossSection',
+    idx: number,
+    rawLatLng: [number, number],
+    marker?: L.Marker,
+  ) {
+    const label = kind === 'traverse' ? 'Traverse Planner' : 'Cross-Section Profiler';
+    const edgePadPx = Math.min(8, Math.min(imageMetadata.width_px, imageMetadata.height_px) * 0.015);
+    const snapped = clampLatLngToImageBounds(rawLatLng, imageMetadata, canvasFrame, affine, edgePadPx);
+    const inside = isLatLngInsideImageBounds(rawLatLng, imageMetadata, canvasFrame, affine);
+    if (!inside) {
+      marker?.setLatLng(snapped);
+      notifyOutOfBounds(label);
+    } else {
+      marker?.setLatLng(snapped);
+      setOutOfBoundsWarning(null);
+    }
+    if (kind === 'traverse') {
+      setTraversePoints((prev) => prev.map((p, i) => (i === idx ? snapped : p)));
+    } else {
+      setCrossSectionPoints((prev) => prev.map((p, i) => (i === idx ? snapped : p)));
+    }
   }
 
   useEffect(() => {
@@ -998,7 +1047,7 @@ export function LeafletMapCanvas({
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[11px] text-slate-400">Traverse Distance</span>
                     <span className="font-mono text-sm font-semibold text-white tabular-nums">
-                      {traverseProfile.distanceM.toFixed(1)} m
+                      {traverseProfile.distanceM.toFixed(2)} m
                     </span>
                   </div>
 
@@ -1026,19 +1075,19 @@ export function LeafletMapCanvas({
                     <div className="rounded-[3px] bg-black/60 border border-white/10 px-1.5 py-1">
                       <div className="text-emerald-400">SAFE</div>
                       <div className="text-white font-semibold">
-                        {traverseProfile.safePct.toFixed(0)}%
+                        {traverseProfile.safePct.toFixed(1)}%
                       </div>
                     </div>
                     <div className="rounded-[3px] bg-black/60 border border-white/10 px-1.5 py-1">
                       <div className="text-amber-300">CAUTION</div>
                       <div className="text-white font-semibold">
-                        {traverseProfile.cautionPct.toFixed(0)}%
+                        {traverseProfile.cautionPct.toFixed(1)}%
                       </div>
                     </div>
                     <div className="rounded-[3px] bg-black/60 border border-white/10 px-1.5 py-1">
                       <div className="text-[#ff8b86]">UNSAFE</div>
                       <div className="text-white font-semibold">
-                        {traverseProfile.unsafePct.toFixed(0)}%
+                        {traverseProfile.unsafePct.toFixed(1)}%
                       </div>
                     </div>
                   </div>
@@ -1092,12 +1141,12 @@ export function LeafletMapCanvas({
             <dl className="mt-2 grid grid-cols-2 gap-y-1 gap-x-2 font-mono text-[11px] tabular-nums">
               <dt className="text-slate-400">Safe Pad</dt>
               <dd className="text-right font-semibold text-[#10b981]">
-                {activeLandingZone.safePct.toFixed(0)}% Clear ({activeLandingZone.safeCells}/9)
+                {activeLandingZone.safePct.toFixed(1)}% Clear ({activeLandingZone.safeCells}/9)
               </dd>
               <dt className="text-slate-400">Boulder Clearance</dt>
               <dd className="text-right font-semibold text-white">
                 {activeLandingZone.nearestBoulderM !== null
-                  ? `${activeLandingZone.nearestBoulderM.toFixed(1)} m`
+                  ? `${activeLandingZone.nearestBoulderM.toFixed(2)} m`
                   : 'No boulders'}
               </dd>
               <dt className="text-slate-400">Center (px)</dt>
@@ -1106,7 +1155,7 @@ export function LeafletMapCanvas({
               </dd>
               <dt className="text-slate-400">Lunar (m)</dt>
               <dd className="text-right text-slate-300">
-                {activeLandingZone.centerLunarM[0].toFixed(1)}, {activeLandingZone.centerLunarM[1].toFixed(1)}
+                {activeLandingZone.centerLunarM[0].toFixed(2)}, {activeLandingZone.centerLunarM[1].toFixed(2)}
               </dd>
             </dl>
           </div>
@@ -1232,7 +1281,7 @@ export function LeafletMapCanvas({
           imageMetadata={imageMetadata}
           canvasFrame={canvasFrame}
           affine={affine}
-          onCursorMove={(lat, lng) => setCursor({ lat, lng })}
+          onCursorMove={scheduleCursorMove}
           onPlaceProbe={(pt) => {
             setOutOfBoundsWarning(null);
             onPlaceProbe(pt);
@@ -1284,8 +1333,8 @@ export function LeafletMapCanvas({
               >
                 <Tooltip sticky>
                   <span className="font-mono text-[11px]">
-                    PSR / Low-Illumination Risk · Elev {layers.sunElevationDeg}° · Lum{' '}
-                    {(psr.meanLuminance * 100).toFixed(0)}%
+                    PSR / Low-Illumination Risk · Elev {layers.sunElevationDeg.toFixed(1)}° · Lum{' '}
+                    {(psr.meanLuminance * 100).toFixed(1)}%
                   </span>
                 </Tooltip>
               </Rectangle>
@@ -1306,8 +1355,8 @@ export function LeafletMapCanvas({
               >
                 <Tooltip sticky>
                   <span className="font-mono text-[11px]">
-                    Projected Shadow · {shadow.shadowLengthM.toFixed(1)} m @{' '}
-                    {layers.sunElevationDeg}° elev / {layers.sunAzimuthDeg}° az
+                    Projected Shadow · {shadow.shadowLengthM.toFixed(2)} m @{' '}
+                    {layers.sunElevationDeg.toFixed(1)}° elev / {layers.sunAzimuthDeg.toFixed(1)}° az
                   </span>
                 </Tooltip>
               </Polygon>
@@ -1662,8 +1711,8 @@ export function LeafletMapCanvas({
                     {!isTraverseActive && !isCrossSectionActive && (
                       <Tooltip sticky>
                         <span className="font-mono text-[11px]">
-                          Divert {corridor.zoneId} · ΔR {corridor.deltaRM.toFixed(1)} m ·{' '}
-                          {Math.round(corridor.headingDeg)}° · Δv {corridor.deltaVMps.toFixed(2)} m/s ·
+                          Divert {corridor.zoneId} · ΔR {corridor.deltaRM.toFixed(2)} m ·{' '}
+                          {corridor.headingDeg.toFixed(1)}° · Δv {corridor.deltaVMps.toFixed(2)} m/s ·
                           TRN: {corridor.landmarkLock}
                         </span>
                       </Tooltip>
@@ -1691,7 +1740,7 @@ export function LeafletMapCanvas({
             const halfLng = (east - west) * 0.22;
             const clearanceLabel =
               zone.nearestBoulderM !== null
-                ? `${zone.nearestBoulderM.toFixed(1)} m clearance`
+                ? `${zone.nearestBoulderM.toFixed(2)} m clearance`
                 : 'No boulders';
             const badgeIcon = buildLzBadgeIcon(
               zone.rank,
@@ -1731,7 +1780,7 @@ export function LeafletMapCanvas({
                   {!isTraverseActive && !isCrossSectionActive && (
                     <Tooltip sticky>
                       <span className="font-mono text-[11px]">
-                        {zone.rank} · {zone.safePct.toFixed(0)}% Clear · {clearanceLabel}
+                        {zone.rank} · {zone.safePct.toFixed(1)}% Clear · {clearanceLabel}
                       </span>
                     </Tooltip>
                   )}
@@ -1819,16 +1868,26 @@ export function LeafletMapCanvas({
           {traversePoints.map((pt, idx) => {
             const tip = resolveInwardTooltipPlacement(pt, imageBounds);
             return (
-              <CircleMarker
+              <Marker
                 key={`traverse_pin_${idx}`}
-                center={pt}
-                radius={6}
+                position={pt}
+                draggable
                 pane="traverseOverlayPane"
-                pathOptions={{
-                  color: '#ffffff',
-                  weight: 2,
-                  fillColor: '#d83933',
-                  fillOpacity: 1,
+                icon={buildPinHandleIcon('#d83933', '#ffffff')}
+                eventHandlers={{
+                  click: (e) => L.DomEvent.stopPropagation(e),
+                  drag: (e) => {
+                    const pos = (e.target as L.Marker).getLatLng();
+                    const raw: [number, number] = [pos.lat, pos.lng];
+                    if (isLatLngInsideImageBounds(raw, imageMetadata, canvasFrame, affine)) {
+                      setTraversePoints((prev) => prev.map((p, i) => (i === idx ? raw : p)));
+                    }
+                  },
+                  dragend: (e) => {
+                    const marker = e.target as L.Marker;
+                    const pos = marker.getLatLng();
+                    handleDragExistingPin('traverse', idx, [pos.lat, pos.lng], marker);
+                  },
                 }}
               >
                 <Tooltip
@@ -1839,7 +1898,7 @@ export function LeafletMapCanvas({
                 >
                   {idx === 0 ? 'START' : 'WAYPOINT'}
                 </Tooltip>
-              </CircleMarker>
+              </Marker>
             );
           })}
         </Pane>
@@ -1931,17 +1990,26 @@ export function LeafletMapCanvas({
           {crossSectionPoints.map((pt, idx) => {
             const tip = resolveInwardTooltipPlacement(pt, imageBounds);
             return (
-              <CircleMarker
+              <Marker
                 key={`xsec_pt_${idx}`}
-                center={pt}
-                radius={6}
+                position={pt}
+                draggable
                 pane="crossSectionPane"
-                pathOptions={{
-                  color: '#efece3',
-                  fillColor: idx === 0 ? '#38bdf8' : '#f59e0b',
-                  fillOpacity: 1,
-                  weight: 2,
-                  interactive: false,
+                icon={buildPinHandleIcon(idx === 0 ? '#38bdf8' : '#f59e0b', '#efece3')}
+                eventHandlers={{
+                  click: (e) => L.DomEvent.stopPropagation(e),
+                  drag: (e) => {
+                    const pos = (e.target as L.Marker).getLatLng();
+                    const raw: [number, number] = [pos.lat, pos.lng];
+                    if (isLatLngInsideImageBounds(raw, imageMetadata, canvasFrame, affine)) {
+                      setCrossSectionPoints((prev) => prev.map((p, i) => (i === idx ? raw : p)));
+                    }
+                  },
+                  dragend: (e) => {
+                    const marker = e.target as L.Marker;
+                    const pos = marker.getLatLng();
+                    handleDragExistingPin('crossSection', idx, [pos.lat, pos.lng], marker);
+                  },
                 }}
               >
                 <Tooltip
@@ -1952,7 +2020,7 @@ export function LeafletMapCanvas({
                 >
                   {idx === 0 ? 'POINT A' : 'POINT B'}
                 </Tooltip>
-              </CircleMarker>
+              </Marker>
             );
           })}
         </Pane>

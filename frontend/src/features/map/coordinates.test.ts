@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { ImageMetadata } from '../../app/types/contracts';
 import {
   applyAffine2D,
+  clampFinite,
   clampLatLngToImageBounds,
   clampPxToRaster,
   imagePxToLeafletLatLng,
@@ -130,4 +131,8 @@ test('isLatLngInsideImageBounds rejects clicks in black letterbox margin and cla
     normLat: 0.5,
     normLng: 0.5,
   });
+  assert.equal(clampFinite(Number.NaN, 0, 100, 15), 15);
+  assert.equal(clampFinite(Number.POSITIVE_INFINITY, 0, 100, 15), 15);
+  assert.equal(Object.is(clampFinite(-0, 0, 100, 15), -0), false);
+  assert.equal(clampFinite(-5, 0.01, 500, 0.5), 0.01);
 });
