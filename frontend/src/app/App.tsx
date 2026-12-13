@@ -826,15 +826,6 @@ export function App() {
       setHudTab('input');
       return;
     }
-    if (!hasLrocNacProductId(selectedImage.source_image_id)) {
-      setResults(null);
-      setOverrideGrid(null);
-      setLandingAdviceOverride(null);
-      setJobError(
-        'Screening blocked: this is not identified as an LRO LROC NAC scene. Use an official NAC image with its product ID (for example, M168041107LR).',
-      );
-      return;
-    }
     setIsStartingJob(true);
     setJobError(null);
     setResults(null);
