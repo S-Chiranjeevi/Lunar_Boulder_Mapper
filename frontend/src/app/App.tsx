@@ -34,6 +34,7 @@ import { CoverHeroPage } from './components/CoverHeroPage';
 import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/TacticalDrawer';
 import { TelemetrySceneBar } from './components/WorkbenchToolbars';
 import {
+  buildClientFallbackLandingAdvice,
   computeDivertCorridors,
   evaluateAutonomousFailsafe,
   fetchGeminiStatus,
@@ -46,7 +47,7 @@ import {
   type OrbitalPin,
   type RecommendedLandingZone,
 } from '../features/map';
-import { evaluateLandingFootprint } from '../features/map/missionTools';
+import { evaluateLandingFootprint, hasReliableGsd } from '../features/map/missionTools';
 import type {
   DetectionWithGeo,
   FootprintProbe,
@@ -802,6 +803,121 @@ export function App() {
     setVerdictNonce((n) => n + 1);
   }, [autonomousFailsafe, results?.job_id]);
 
+  const handleRunLandingConsensus = useCallback(
+    async (payload: LandingAdvisoryPayload, options?: { auto?: boolean }) => {
+      if (!selectedImage || !activeGrid) return;
+      const jobId = results?.job_id ?? activeJob?.job_id;
+      const localFallback = buildClientFallbackLandingAdvice({
+        jobId,
+        imageMetadata: selectedImage,
+        detections: filteredDetections,
+        riskGrid: activeGrid,
+        recommendedZones,
+        padDiameter: payload.pad_diameter,
+        unit: payload.unit,
+        autonomousFailsafe,
+        reasonLabel: geminiStatus?.configured ? 'RiskGrid Local' : 'RiskGrid Fallback',
+      });
+
+      const applyAdviceSelection = (advice: LandingAdvice) => {
+        setLandingAdviceOverride(advice);
+        setLandingAiError(null);
+        setLayers((prev) => ({ ...prev, showLandingZones: true }));
+        const winner = advice.candidates.find((c) => c.candidate_id === advice.joint_winner_id);
+        if (winner) {
+          setSelectedCandidateId(winner.candidate_id);
+          if (!options?.auto) {
+            setViewMode('2d_map');
+            setFootprintProbe({
+              centerPx: winner.center_px,
+              diameter: advice.pad_diameter,
+              unit: advice.unit,
+            });
+          }
+        }
+      };
+
+      // Always populate RiskGrid fallback immediately so UI updates at 0ms and never stalls on 404.
+      applyAdviceSelection(localFallback);
+
+      if (!jobId || !geminiStatus?.configured) {
+        return;
+      }
+
+      if (!options?.auto) {
+        setIsRunningLandingAi(true);
+      }
+      setLandingAiError(null);
+      try {
+        const advice = await requestLandingAdvice(jobId, payload, getApiBaseUrl());
+        applyAdviceSelection(advice);
+      } catch {
+        // Silently retain RiskGrid LZ-1..LZ-3 scoring whenever backend returns 404 or Gemini fails.
+        applyAdviceSelection({
+          ...localFallback,
+          gemini_model: 'RiskGrid 404/Offline Fallback',
+        });
+      } finally {
+        setIsRunningLandingAi(false);
+      }
+    },
+    [
+      selectedImage,
+      activeGrid,
+      results?.job_id,
+      activeJob?.job_id,
+      filteredDetections,
+      recommendedZones,
+      autonomousFailsafe,
+      geminiStatus?.configured,
+    ],
+  );
+
+  const lastAutoLandingSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!results || !selectedImage || !activeGrid || activeGrid.cells.length === 0) {
+      lastAutoLandingSigRef.current = null;
+      return;
+    }
+    const profileTag = activeGrid.threshold_profile ?? selectedProfile;
+    const sig = [
+      results.job_id ?? activeJob?.job_id ?? 'nojob',
+      selectedImage.image_id,
+      filteredDetections.length,
+      profileTag,
+      safeTerrainPct?.toFixed(2) ?? 'na',
+      overrideGrid ? 'override' : 'base',
+      autonomousFailsafe?.triggerSignature ?? 'nominal',
+      geminiStatus?.configured ? 'gem1' : 'gem0',
+    ].join('|');
+
+    if (lastAutoLandingSigRef.current === sig) return;
+    lastAutoLandingSigRef.current = sig;
+
+    const gsdKnown = hasReliableGsd(selectedImage);
+    void handleRunLandingConsensus(
+      {
+        pad_diameter: gsdKnown ? (profileTag === 'rover' ? 8 : 25) : 96,
+        unit: gsdKnown ? 'm' : 'px',
+        num_candidates: 3,
+        ml_weight: 0.55,
+      },
+      { auto: true },
+    );
+  }, [
+    results,
+    activeJob?.job_id,
+    selectedImage,
+    activeGrid,
+    selectedProfile,
+    filteredDetections.length,
+    safeTerrainPct,
+    overrideGrid,
+    autonomousFailsafe?.triggerSignature,
+    geminiStatus?.configured,
+    handleRunLandingConsensus,
+  ]);
+
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
     const timer = window.setTimeout(() => {
@@ -1144,32 +1260,6 @@ export function App() {
       setThresholdError(err instanceof Error ? err.message : 'Failed to recalculate thresholds.');
     } finally {
       setIsUpdatingThresholds(false);
-    }
-  }
-
-  async function handleRunLandingConsensus(payload: LandingAdvisoryPayload) {
-    const jobId = results?.job_id ?? activeJob?.job_id;
-    if (!jobId) return;
-    setIsRunningLandingAi(true);
-    setLandingAiError(null);
-    try {
-      const advice = await requestLandingAdvice(jobId, payload, getApiBaseUrl());
-      setLandingAdviceOverride(advice);
-      setLayers((prev) => ({ ...prev, showLandingZones: true }));
-      const winner = advice.candidates.find((c) => c.candidate_id === advice.joint_winner_id);
-      if (winner) {
-        setSelectedCandidateId(winner.candidate_id);
-        setViewMode('2d_map');
-        setFootprintProbe({
-          centerPx: winner.center_px,
-          diameter: advice.pad_diameter,
-          unit: advice.unit,
-        });
-      }
-    } catch (err) {
-      setLandingAiError(err instanceof Error ? err.message : 'Gemini landing analysis failed.');
-    } finally {
-      setIsRunningLandingAi(false);
     }
   }
 

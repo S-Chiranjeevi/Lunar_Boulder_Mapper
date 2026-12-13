@@ -876,7 +876,7 @@ export function TacticalDrawer({
                 advice={activeAdvice}
                 selectedCandidateId={selectedCandidateId}
                 isLoading={isRunningLandingAi}
-                error={landingAiError ?? results?.landing_advice_error?.message ?? null}
+                error={activeAdvice ? null : landingAiError}
                 onRunConsensus={onRunLandingConsensus}
                 onSelectCandidate={onSelectCandidate}
               />

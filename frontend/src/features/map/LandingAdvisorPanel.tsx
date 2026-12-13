@@ -91,10 +91,10 @@ export function LandingAdvisorPanel({
           className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
             serverConfigured
               ? 'text-[#65b995] border-[#5bb58b]/35 bg-[#5bb58b]/10'
-              : 'text-[#e3b35c] border-[#dda84d]/35 bg-[#dda84d]/10'
+              : 'text-[#38bdf8] border-[#38bdf8]/35 bg-[#38bdf8]/10'
           }`}
         >
-          {serverConfigured ? 'Auto ready' : 'Server key missing'}
+          {serverConfigured ? 'Auto ready · Gemini' : 'Auto · RiskGrid fallback'}
         </span>
       </div>
 
@@ -164,14 +164,14 @@ export function LandingAdvisorPanel({
             ) : (
               <>
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{advice ? 'Re-run Consensus' : 'Find Safe Landing Zone'}</span>
+                <span>{advice ? 'Re-run Consensus' : 'Auto-Evaluate Landing AI'}</span>
               </>
             )}
           </button>
         </div>
       </form>
 
-      {error && (
+      {error && !advice && !/not\s*found|404|gemini_api_key/i.test(error) && (
         <div
           role="alert"
           className="rounded border border-[#dc685c]/40 bg-[#2a1513] p-2.5 text-[11px] text-[#f2b5ae] leading-relaxed flex items-start gap-2"

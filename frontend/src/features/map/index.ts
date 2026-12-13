@@ -18,8 +18,10 @@ export { ThresholdControlsPanel } from './ThresholdControlsPanel';
 export { TerrainCrossSectionPanel } from './TerrainCrossSectionPanel';
 export { fetchGeminiStatus, requestLandingAdvice, updateJobThresholds } from './api';
 export {
+  buildClientFallbackLandingAdvice,
   findSafeLandingZones,
   recommendLandingZones,
+  type ClientFallbackLandingAdviceInput,
   type LandingZoneRank,
   type RecommendedLandingZone,
   type SafeLandingZone,
