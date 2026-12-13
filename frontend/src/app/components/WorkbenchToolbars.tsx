@@ -59,24 +59,24 @@ export function TelemetrySceneBar({
             isMobile ? 'gap-3' : 'gap-2 pr-2 border-r border-slate-700/70'
           }`}
         >
-          <span className="w-12 h-12 lg:w-6 lg:h-6 rounded-xl lg:rounded-lg border border-sky-400/40 bg-sky-500/15 flex items-center justify-center shrink-0">
-            <Crosshair className="w-6 h-6 lg:w-3.5 lg:h-3.5 text-sky-400" />
+          <span className="w-12 h-12 lg:w-9 lg:h-9 rounded-xl lg:rounded-lg border border-sky-400/40 bg-sky-500/15 flex items-center justify-center shrink-0">
+            <Crosshair className="w-6 h-6 lg:w-5 lg:h-5 text-sky-400" />
           </span>
           <div className="leading-tight min-w-0 flex-1">
-            <div className="flex items-center gap-2 lg:gap-1.5 text-base sm:text-lg lg:text-xs font-semibold text-slate-100 min-w-0">
+            <div className="flex items-center gap-2 lg:gap-2 text-base sm:text-lg lg:text-sm font-semibold text-slate-100 min-w-0">
               <span
                 className={`truncate ${isMobile ? 'flex-1 min-w-0' : 'max-w-[160px]'}`}
               >
                 {sceneTitle}
               </span>
-              <span className="font-mono text-xs lg:text-[9px] px-2 lg:px-1.5 py-0.5 rounded-md lg:rounded bg-slate-800 text-slate-200 lg:text-slate-300 shrink-0">
+              <span className="font-mono text-xs lg:text-xs px-2 py-1 rounded-md bg-slate-800 text-slate-200 shrink-0">
                 LRO NAC
               </span>
-              <span className="font-mono text-xs lg:text-[9px] px-2 lg:px-1.5 py-0.5 rounded-md lg:rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+              <span className="font-mono text-xs lg:text-xs px-2 py-1 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
                 LOCKED
               </span>
             </div>
-            <div className="font-mono text-xs sm:text-sm lg:text-[10px] text-slate-400 tabular-nums truncate mt-0.5 lg:mt-0">
+            <div className="font-mono text-xs sm:text-sm lg:text-sm text-slate-400 tabular-nums truncate mt-0.5">
               {subtitle}
             </div>
           </div>
@@ -105,7 +105,7 @@ export function TelemetrySceneBar({
       </div>
 
       <div
-        className={`rounded-xl lg:rounded-lg bg-[#070d19]/85 lg:bg-[#070d19]/80 border border-slate-800 p-1.5 lg:p-0.5 text-sm sm:text-base lg:font-mono lg:text-[10.5px] font-medium ${
+        className={`rounded-xl lg:rounded-lg bg-[#070d19]/85 lg:bg-[#070d19]/80 border border-slate-800 p-1.5 lg:p-1 text-sm sm:text-base lg:text-sm font-medium ${
           isMobile ? 'grid grid-cols-4 gap-1.5 w-full' : 'inline-flex shrink-0'
         }`}
       >
@@ -114,7 +114,7 @@ export function TelemetrySceneBar({
             key={tab.id}
             type="button"
             onClick={() => onSelectViewMode(tab.id)}
-            className={`px-2.5 py-3 lg:px-2.5 lg:py-1 rounded-lg lg:rounded-md transition-colors cursor-pointer text-center truncate ${
+            className={`px-2.5 py-3 lg:px-4 lg:py-2.5 rounded-lg lg:rounded-md transition-colors cursor-pointer text-center truncate ${
               viewMode === tab.id
                 ? 'bg-sky-500/20 text-sky-200 border border-sky-400/50 font-semibold'
                 : 'text-slate-300 lg:text-slate-400 hover:text-white lg:hover:text-slate-200 border border-transparent'

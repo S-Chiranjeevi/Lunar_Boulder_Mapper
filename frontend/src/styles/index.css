@@ -551,3 +551,31 @@ input[type='range'].ms-slider::-moz-range-thumb {
   padding: 3px 7px !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5) !important;
 }
+
+/* Keep the mission workbench readable and usable at every viewport size. */
+.moonsafe-workbench-panel button,
+.moonsafe-workbench-panel [role="button"] {
+  min-height: 44px;
+  font-size: max(14px, 1em);
+}
+.moonsafe-workbench-panel input:not([type="checkbox"]):not([type="radio"]),
+.moonsafe-workbench-panel select,
+.moonsafe-workbench-panel textarea {
+  min-height: 44px;
+  font-size: 16px;
+}
+.moonsafe-workbench-panel input[type="range"] {
+  min-height: 44px;
+}
+@media (max-width: 1023px) {
+  .moonsafe-workbench-panel button,
+  .moonsafe-workbench-panel [role="button"] {
+    min-height: 48px;
+    font-size: max(16px, 1em);
+  }
+  .moonsafe-workbench-panel input:not([type="checkbox"]):not([type="radio"]),
+  .moonsafe-workbench-panel select,
+  .moonsafe-workbench-panel textarea {
+    min-height: 48px;
+  }
+}

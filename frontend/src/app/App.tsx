@@ -1193,9 +1193,9 @@ export function App() {
   };
 
   return (
-    <div className="moonsafe-space min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#060818] text-[#f1f5f9] select-none">
+    <div className="moonsafe-space h-dvh min-h-dvh w-full overflow-hidden flex flex-col bg-[#060818] text-[#f1f5f9] select-none">
       {/* Top Orbital HUD Bar */}
-      <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
+      <header className="moonsafe-space-header min-h-[68px] lg:min-h-14 shrink-0 px-3.5 sm:px-6 lg:px-5 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-1.5 min-w-0">
           <button
             type="button"
@@ -1286,7 +1286,7 @@ export function App() {
       </header>
 
       {viewMode !== 'rover_monitor' && (
-        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#101832]/90 px-3 py-2">
+        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#101832]/90 px-4 py-3">
           <TelemetrySceneBar
             sceneTitle={sceneTitle}
             selectedImage={selectedImage}
@@ -1317,24 +1317,14 @@ export function App() {
       </div>
 
       {/* Main Full-Viewport Orbital / Map Stage + Scrollable Mobile HUD */}
-      <div className="relative flex-1 flex flex-col lg:min-h-0 w-full">
+      <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col w-full">
         <main
-          className={`moonsafe-space-stage relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
-            viewMode === 'rover_monitor'
-              ? 'min-h-[70dvh] h-auto overflow-hidden'
-              : (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
-                ? 'h-auto py-3 overflow-visible lg:py-0 lg:h-full'
-                : 'h-[48dvh] min-h-[300px] overflow-hidden lg:h-full'
-          }`}
+          className="moonsafe-space-stage relative flex-1 min-h-0 h-full w-full overflow-hidden"
         >
           {/* Background Canvas Layer */}
           <div
-            className={`${
-              (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
-                ? 'relative lg:absolute lg:inset-0'
-                : 'absolute inset-0'
-            } z-0 transition-all duration-200 ${
-              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[476px]' : ''
+            className={`absolute inset-0 z-0 transition-all duration-200 ${
+              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[536px]' : ''
             }`}
           >
           {viewMode === '3d_orbit' && (
@@ -1363,32 +1353,32 @@ export function App() {
           )}
 
           {viewMode === '3d_surface' && !selectedImage && (
-            <div className="w-full h-full flex items-center justify-center p-4">
-              <div className="ms-panel max-w-md w-full p-5 flex flex-col items-center text-center gap-3 shadow-xl">
-                <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <Mountain className="w-7 h-7 lg:w-5 lg:h-5 text-sky-300" />
+              <div className="w-full h-full flex items-center justify-center p-5 sm:p-8">
+                <div className="ms-panel max-w-2xl w-full p-7 sm:p-10 lg:p-12 flex flex-col items-center text-center gap-5 lg:gap-6 shadow-xl">
+                <span className="w-16 h-16 lg:w-20 lg:h-20 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
+                  <Mountain className="w-9 h-9 lg:w-11 lg:h-11 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-lg lg:text-sm font-semibold text-white">No Terrain Raster Loaded</h3>
-                  <p className="text-sm lg:text-xs text-slate-300 lg:text-slate-400 mt-1">
+                  <h3 className="text-2xl sm:text-3xl font-semibold text-white">No Terrain Raster Loaded</h3>
+                  <p className="text-base sm:text-lg text-slate-300 mt-2 leading-relaxed">
                     Upload an LRO NAC image or capture from camera to inspect 3D surface relief.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 lg:gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
                     }}
-                    className="ms-btn-primary text-sm lg:text-xs font-semibold lg:font-medium px-5 py-3 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
+                    className="ms-btn-primary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('3d_orbit')}
-                    className="ms-btn-secondary text-sm lg:text-xs font-medium px-5 py-3 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
+                    className="ms-btn-secondary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
                   >
                     3D Orbit Moon
                   </button>
@@ -1456,32 +1446,32 @@ export function App() {
           )}
 
           {viewMode === '2d_map' && !selectedImage && (
-            <div className="w-full h-full flex items-center justify-center p-4">
-              <div className="ms-panel max-w-md w-full p-6 lg:p-5 flex flex-col items-center text-center gap-4 lg:gap-3 shadow-xl rounded-2xl lg:rounded-xl">
-                <span className="w-16 h-16 lg:w-11 lg:h-11 rounded-2xl lg:rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <MapIcon className="w-8 h-8 lg:w-5 lg:h-5 text-sky-300" />
+              <div className="w-full h-full flex items-center justify-center p-5 sm:p-8">
+              <div className="ms-panel max-w-2xl w-full p-7 sm:p-10 lg:p-12 flex flex-col items-center text-center gap-5 lg:gap-6 shadow-xl rounded-2xl">
+                <span className="w-16 h-16 lg:w-20 lg:h-20 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
+                  <MapIcon className="w-9 h-9 lg:w-11 lg:h-11 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-xl lg:text-sm font-semibold text-white">Ready to Screen Lunar Terrain</h3>
-                  <p className="text-sm sm:text-base lg:text-xs text-slate-300 lg:text-slate-400 mt-1.5 lg:mt-1 leading-relaxed">
+                  <h3 className="text-2xl sm:text-3xl font-semibold text-white">Ready to Screen Lunar Terrain</h3>
+                  <p className="text-base sm:text-lg text-slate-300 mt-2 leading-relaxed">
                     Upload a lunar NAC image in the INPUT panel to detect boulders and map safe landing zones.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-3 lg:gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
                     }}
-                    className="ms-btn-primary text-base lg:text-xs font-semibold lg:font-medium px-6 py-3.5 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
+                    className="ms-btn-primary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setCameraOpen(true)}
-                    className="ms-btn-secondary text-base lg:text-xs font-medium px-6 py-3.5 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
+                    className="ms-btn-secondary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
                   >
                     Use Camera
                   </button>
@@ -1496,7 +1486,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setRailVisible(true)}
-            className="absolute top-3 left-3 z-20 bg-[#11182e]/95 border border-[#d83933]/60 rounded-lg px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
+            className="absolute top-3 left-3 z-20 bg-[#11182e]/95 border border-[#d83933]/60 rounded-lg px-4 py-3 font-mono text-base text-white cursor-pointer"
           >
             Open workspace panel
           </button>
