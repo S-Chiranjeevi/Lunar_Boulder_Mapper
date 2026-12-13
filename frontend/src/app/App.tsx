@@ -433,6 +433,8 @@ export function App() {
     try {
       const payload = await getJobResults(jobId);
       setResults(payload);
+      setViewMode('2d_map');
+      setFitSignal((n) => n + 1);
       if (payload.risk_grid && payload.risk_grid.cells.length > 0) {
         const imgId = payload.image_id ?? payload.risk_grid.image_id ?? selectedImageIdRef.current;
         const matchedImage = imagesRef.current.find((i) => i.image_id === imgId) ?? null;
