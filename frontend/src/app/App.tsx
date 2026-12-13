@@ -1337,7 +1337,7 @@ export function App() {
             onSelectViewMode={handleSelectViewMode}
             variant="desktop"
             showSceneCycle={false}
-            showModeTabs={false}
+            showModeTabs
             layers={layers}
             onChangeLayers={handleTopLayerChange}
             detectionCount={filteredDetections.length}
@@ -1363,7 +1363,7 @@ export function App() {
           onCycleScene={cycleScene}
           onSelectViewMode={handleSelectViewMode}
           variant="mobile"
-          showModeTabs={false}
+          showModeTabs
           layers={layers}
           onChangeLayers={handleTopLayerChange}
           detectionCount={filteredDetections.length}
@@ -1532,10 +1532,7 @@ export function App() {
                 <div className="flex flex-wrap items-center justify-center gap-3 lg:gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setRailVisible(true);
-                      setHudTab('input');
-                    }}
+                    onClick={() => rasterFileInputRef.current?.click()}
                     className="ms-btn-primary text-base lg:text-xs font-semibold lg:font-medium px-6 py-3.5 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
                   >
                     Upload Image
@@ -1568,8 +1565,6 @@ export function App() {
         {/* Floating Right Tactical Drawer (in-flow below stage on mobile, floating right rail on lg+) */}
         {railVisible && viewMode !== 'rover_monitor' && (
           <TacticalDrawer
-            viewMode={viewMode}
-            onSelectViewMode={handleSelectViewMode}
             hudTab={hudTab}
             onChangeHudTab={setHudTab}
             inspectorSubTab={inspectorSubTab}

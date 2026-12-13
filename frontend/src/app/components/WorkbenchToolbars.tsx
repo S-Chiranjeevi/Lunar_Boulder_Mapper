@@ -14,9 +14,9 @@ import type { MapLayerState } from '../../features/map/types';
 export type WorkbenchViewMode = '3d_orbit' | '3d_surface' | '2d_map' | 'rover_monitor';
 
 const VIEW_MODE_TABS: ReadonlyArray<{ id: WorkbenchViewMode; label: string }> = [
-  { id: '3d_orbit', label: '3D ORBIT' },
-  { id: '3d_surface', label: '3D SURFACE' },
   { id: '2d_map', label: '2D HAZARD MAP' },
+  { id: '3d_surface', label: '3D SURFACE' },
+  { id: '3d_orbit', label: '3D ORBIT' },
   { id: 'rover_monitor', label: 'ROVER GUARD' },
 ];
 
@@ -78,13 +78,13 @@ export function TelemetrySceneBar({
       className={
         isMobile
           ? 'bg-[#101a32]/92 backdrop-blur-md rounded-2xl px-4 py-3.5 border border-slate-700/70 flex flex-col gap-3 w-full shadow-lg'
-          : 'bg-[#101a32]/92 backdrop-blur-md rounded-xl px-3 py-1.5 border border-slate-700/70 flex flex-nowrap items-center gap-3 shadow-lg max-w-[calc(100vw-1rem)] overflow-x-auto'
+          : 'bg-[#101a32]/92 backdrop-blur-md rounded-xl px-3 py-2 border border-slate-700/70 flex flex-col gap-2 shadow-lg w-full max-w-[calc(100vw-1rem)]'
       }
     >
-      <div className={`flex items-center justify-between ${isMobile ? 'gap-3' : 'gap-2'} min-w-0`}>
+      <div className={`grid min-w-0 items-center ${isMobile ? 'grid-cols-1 gap-3' : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2'}`}>
         <div
           className={`flex items-center min-w-0 ${
-            isMobile ? 'gap-3' : 'gap-2 pr-2 border-r border-slate-700/70'
+            isMobile ? 'gap-3' : 'col-start-1 gap-2 pr-2 border-r border-slate-700/70'
           }`}
         >
           <span className="w-12 h-12 lg:w-6 lg:h-6 rounded-xl lg:rounded-lg border border-sky-400/40 bg-sky-500/15 flex items-center justify-center shrink-0">
@@ -130,11 +130,10 @@ export function TelemetrySceneBar({
             <ChevronRight className="w-6 h-6 lg:w-3.5 lg:h-3.5" />
           </button>
         </div>}
-      </div>
-
+      
       {showModeTabs && <div
         className={`rounded-xl lg:rounded-lg bg-[#090e20]/85 lg:bg-[#090e20]/80 border border-slate-800 p-1.5 lg:p-0.5 text-sm sm:text-base lg:font-mono lg:text-[10.5px] font-medium ${
-          isMobile ? 'grid grid-cols-4 gap-1.5 w-full' : 'inline-flex shrink-0'
+          isMobile ? 'inline-flex max-w-full justify-self-center gap-0.5 overflow-x-auto' : 'col-start-2 inline-flex shrink-0 justify-self-center'
         }`}
       >
         {VIEW_MODE_TABS.map((tab) => (
@@ -160,8 +159,9 @@ export function TelemetrySceneBar({
           </button>
         ))}
       </div>}
+      </div>
 
-      <div className="flex min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-slate-700/60 pt-2 text-xs lg:border-t-0 lg:border-l lg:pt-0 lg:pl-2 lg:text-[11px]">
+      <div className="flex min-w-0 w-full items-center justify-center gap-1.5 overflow-x-auto border-t border-slate-700/60 pt-2 text-xs lg:text-[11px]">
         <button type="button" aria-pressed={layers.showImage} onClick={() => onChangeLayers({ ...layers, showImage: !layers.showImage })} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 transition-colors ${layers.showImage ? 'border-sky-400/50 bg-sky-500/15 text-sky-100' : 'border-slate-700 text-slate-300 hover:border-sky-400/50'}`}>
           <Eye className="h-4 w-4" /><span>Raw Orbiter</span>
         </button>
