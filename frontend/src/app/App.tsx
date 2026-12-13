@@ -87,6 +87,12 @@ interface StoredManifestTemplate {
 
 const MANIFEST_STORAGE_KEY = 'moonsafe.stored_manifest_v1';
 
+function hasLrocNacProductId(sourceImageId: string | undefined): boolean {
+  return Boolean(
+    sourceImageId && /(?:^|[^a-z0-9])M1\d{8,9}(?:LR|L|R)(?:[EC])?(?![a-z0-9])/i.test(sourceImageId),
+  );
+}
+
 const DEFAULT_STORED_MANIFEST: StoredManifestTemplate = {
   gsd_x_m_per_px: 0.5,
   gsd_y_m_per_px: 0.5,
@@ -581,11 +587,12 @@ export function App() {
   }, [activeJob?.job_id, activeJob?.status, pollJobOnce]);
 
   const selectedImage = images.find((i) => i.image_id === selectedImageId) ?? null;
+  const selectedImageHasNacId = !selectedImage || hasLrocNacProductId(selectedImage.source_image_id);
   const activeRegion =
     ORBITAL_SAMPLE_REGIONS.find((r) => r.id === activeRegionId) ?? ORBITAL_SAMPLE_REGIONS[0];
-  const activeGrid = overrideGrid ?? results?.risk_grid ?? null;
-  const activeAdvice = landingAdviceOverride ?? results?.landing_advice ?? null;
-  const detections = (results?.detections ?? []) as DetectionWithGeo[];
+  const activeGrid = selectedImageHasNacId ? overrideGrid ?? results?.risk_grid ?? null : null;
+  const activeAdvice = selectedImageHasNacId ? landingAdviceOverride ?? results?.landing_advice ?? null : null;
+  const detections = (selectedImageHasNacId ? results?.detections ?? [] : []) as DetectionWithGeo[];
 
   const filteredDetections = useMemo(
     () => detections.filter((d) => d.confidence >= layers.minDetectionConfidence),
@@ -817,6 +824,15 @@ export function App() {
   async function handleRunCollectiveScan() {
     if (!selectedImage) {
       setHudTab('input');
+      return;
+    }
+    if (!hasLrocNacProductId(selectedImage.source_image_id)) {
+      setResults(null);
+      setOverrideGrid(null);
+      setLandingAdviceOverride(null);
+      setJobError(
+        'Screening blocked: this is not identified as an LRO LROC NAC scene. Use an official NAC image with its product ID (for example, M168041107LR).',
+      );
       return;
     }
     setIsStartingJob(true);
