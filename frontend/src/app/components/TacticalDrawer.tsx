@@ -1,7 +1,9 @@
 import { useRef } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Camera,
+  CheckCircle2,
   ChevronRight,
   Columns2,
   Download,
@@ -13,6 +15,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  ShieldAlert,
   Sparkles,
   Upload,
   X,
@@ -23,6 +26,7 @@ import {
   LandingAdvisorPanel,
   LayerControls,
   ThresholdControlsPanel,
+  type AutonomousFailsafeEvaluation,
   type DetectionWithGeo,
   type LandingAdvisoryPayload,
   type MapLayerState,
@@ -87,6 +91,7 @@ interface TacticalDrawerProps {
   recommendedZones: RecommendedLandingZone[];
   selectedLandingZoneId?: string | null;
   onLocateLandingZone: (zone: RecommendedLandingZone) => void;
+  autonomousFailsafe?: AutonomousFailsafeEvaluation | null;
 
   pendingFile: File | null;
   pendingManifest: File | null;
@@ -96,8 +101,10 @@ interface TacticalDrawerProps {
   showGsdOverride: boolean;
   onToggleGsdOverride: () => void;
   gsdInput: string;
+  localizationErrorPxInput: string;
   coverageInput: 'valid' | 'partial' | 'missing';
   onChangeGsdInput: (val: string) => void;
+  onChangeLocalizationErrorPxInput: (val: string) => void;
   onChangeCoverageInput: (cov: 'valid' | 'partial' | 'missing') => void;
   storedManifestSourceName: string;
   onResetManifestTemplate: () => void;
@@ -170,6 +177,7 @@ export function TacticalDrawer({
   recommendedZones,
   selectedLandingZoneId = null,
   onLocateLandingZone,
+  autonomousFailsafe = null,
   pendingFile,
   pendingManifest,
   onChangePendingFile,
@@ -178,8 +186,10 @@ export function TacticalDrawer({
   showGsdOverride,
   onToggleGsdOverride,
   gsdInput,
+  localizationErrorPxInput,
   coverageInput,
   onChangeGsdInput,
+  onChangeLocalizationErrorPxInput,
   onChangeCoverageInput,
   storedManifestSourceName,
   onResetManifestTemplate,
@@ -237,6 +247,57 @@ export function TacticalDrawer({
           <ChevronRight className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
         </button>
       </div>
+
+      {/* Non-dismissible Autonomous Failsafe Telemetry Banner */}
+      {autonomousFailsafe && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`px-3.5 py-2 border-b font-mono text-[10px] flex flex-col gap-1 ${
+            autonomousFailsafe.severity === 'critical'
+              ? 'bg-rose-950/90 border-[#d83933] text-rose-100'
+              : autonomousFailsafe.severity === 'divert'
+                ? 'bg-amber-950/90 border-amber-400/70 text-amber-100'
+                : 'bg-[#101923]/90 border-emerald-500/35 text-emerald-100'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold text-white min-w-0 truncate">
+              {autonomousFailsafe.severity === 'nominal' ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : autonomousFailsafe.severity === 'critical' ? (
+                <ShieldAlert className="w-3.5 h-3.5 text-[#ff6b66] shrink-0" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              )}
+              <span className="truncate">{autonomousFailsafe.stateLabel}</span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-[3px] bg-black/55 border border-white/15 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-emerald-300 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Auto-Failsafe: ON
+            </span>
+          </div>
+          {autonomousFailsafe.active && (
+            <div className="flex flex-col gap-0.5 text-[9.5px] leading-snug">
+              <div
+                className={
+                  autonomousFailsafe.severity === 'critical'
+                    ? 'text-rose-200 font-semibold'
+                    : 'text-amber-200 font-semibold'
+                }
+              >
+                {autonomousFailsafe.throttleAdvisory}
+              </div>
+              {autonomousFailsafe.divertStatus &&
+                autonomousFailsafe.severity !== 'critical' && (
+                  <div className="text-[#10b981] font-semibold">
+                    {autonomousFailsafe.divertStatus}
+                  </div>
+                )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav
@@ -419,7 +480,8 @@ export function TacticalDrawer({
             })()}
 
             {/* Autonomous Safe-Landing Zone Recommender Quick-Jump Cards */}
-            {safeTerrainPct !== null && safeTerrainPct < 50 && recommendedZones.length > 0 && (
+            {((safeTerrainPct !== null && safeTerrainPct < 50) || autonomousFailsafe?.active) &&
+              recommendedZones.length > 0 && (
               <div className="flex flex-col gap-1.5 pt-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] text-[#10b981] uppercase tracking-[0.12em]">
@@ -432,6 +494,7 @@ export function TacticalDrawer({
                 <div className="flex flex-col gap-1.5">
                   {recommendedZones.map((zone) => {
                     const isSelected = selectedLandingZoneId === zone.id;
+                    const isAutoPicked = autonomousFailsafe?.autoSelectedZone?.id === zone.id;
                     return (
                       <button
                         key={zone.id}
@@ -446,6 +509,11 @@ export function TacticalDrawer({
                         <span className="flex items-center gap-2 min-w-0">
                           <MapPin className="w-3.5 h-3.5 text-[#10b981] shrink-0" />
                           <span className="font-mono font-bold text-white">{zone.rank}</span>
+                          {isAutoPicked && (
+                            <span className="px-1 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/50 text-[8.5px] font-mono text-emerald-200 uppercase">
+                              AUTO
+                            </span>
+                          )}
                           <span className="text-[#10b981] font-mono font-semibold">
                             {zone.safePct.toFixed(0)}% clear
                           </span>
@@ -699,6 +767,19 @@ export function TacticalDrawer({
                     <option value="partial">partial</option>
                     <option value="missing">missing</option>
                   </select>
+                </label>
+                <label className="col-span-2 flex flex-col gap-1 text-slate-300 lg:text-slate-400">
+                  <span>Calibrated localization error on this raster (px)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={localizationErrorPxInput}
+                    onChange={(e) => onChangeLocalizationErrorPxInput(e.target.value)}
+                    placeholder="Leave blank if unknown"
+                    className="ms-input py-2 lg:py-1 px-2.5 lg:px-2 text-sm lg:text-xs font-mono"
+                  />
+                  <span className="text-[10px] text-slate-500">Use a measured validation error; this value propagates to size and position uncertainty.</span>
                 </label>
               </div>
             )}

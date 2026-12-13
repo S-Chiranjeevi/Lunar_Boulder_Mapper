@@ -34,6 +34,7 @@ import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/
 import { TelemetrySceneBar } from './components/WorkbenchToolbars';
 import {
   computeDivertCorridors,
+  evaluateAutonomousFailsafe,
   fetchGeminiStatus,
   isNominalTargetUnsafe,
   LeafletMapCanvas,
@@ -44,6 +45,7 @@ import {
   type OrbitalPin,
   type RecommendedLandingZone,
 } from '../features/map';
+import { evaluateLandingFootprint } from '../features/map/missionTools';
 import type {
   DetectionWithGeo,
   FootprintProbe,
@@ -88,12 +90,12 @@ interface StoredManifestTemplate {
 const MANIFEST_STORAGE_KEY = 'moonsafe.stored_manifest_v1';
 
 const DEFAULT_STORED_MANIFEST: StoredManifestTemplate = {
-  gsd_x_m_per_px: 0.5,
-  gsd_y_m_per_px: 0.5,
-  coverage: 'valid',
+  gsd_x_m_per_px: null,
+  gsd_y_m_per_px: null,
+  coverage: 'missing',
   coordinate_frame: 'image_px',
   image_to_lunar: null,
-  sourceName: 'Auto-manifest (0.50 m/px · valid)',
+  sourceName: 'No verified image scale',
 };
 
 function loadStoredManifest(): StoredManifestTemplate {
@@ -101,19 +103,22 @@ function loadStoredManifest(): StoredManifestTemplate {
     const raw = window.localStorage.getItem(MANIFEST_STORAGE_KEY);
     if (!raw) return DEFAULT_STORED_MANIFEST;
     const parsed = JSON.parse(raw) as Partial<StoredManifestTemplate>;
+    if (parsed.sourceName === 'Auto-manifest (0.50 m/px · valid)') {
+      return DEFAULT_STORED_MANIFEST;
+    }
     return {
       gsd_x_m_per_px:
         typeof parsed.gsd_x_m_per_px === 'number' && parsed.gsd_x_m_per_px > 0
           ? parsed.gsd_x_m_per_px
-          : 0.5,
+          : null,
       gsd_y_m_per_px:
         typeof parsed.gsd_y_m_per_px === 'number' && parsed.gsd_y_m_per_px > 0
           ? parsed.gsd_y_m_per_px
-          : 0.5,
+          : null,
       coverage:
         parsed.coverage === 'valid' || parsed.coverage === 'partial' || parsed.coverage === 'missing'
           ? parsed.coverage
-          : 'valid',
+          : 'missing',
       coordinate_frame:
         parsed.coordinate_frame === 'lunar_local_m' ? 'lunar_local_m' : 'image_px',
       image_to_lunar: parsed.image_to_lunar ?? null,
@@ -183,6 +188,8 @@ interface OverlapThresholdInputs {
   unsafe_boulder_size_m: number;
   caution_boulder_count: number;
   unsafe_boulder_count: number;
+  caution_density_per_100m2?: number;
+  unsafe_density_per_100m2?: number;
   min_valid_coverage?: number;
   min_cell_coverage?: number;
   min_detection_confidence?: number;
@@ -202,16 +209,15 @@ function recalculateRiskGridWithBoxOverlap(
   const minConf = thresholds.min_detection_confidence ?? thresholds.min_confidence ?? 0.25;
   const minValidCoverage = thresholds.min_valid_coverage ?? thresholds.min_cell_coverage ?? 0.8;
   const dets = detections.filter((d) => (d.confidence ?? 1) >= minConf);
-  const gsd = image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0 ? image.gsd_x_m_per_px : 0.5;
+  const gsd = image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0 ? image.gsd_x_m_per_px : null;
   const cellSizeM = thresholds.cell_size_m || baseGrid.cell_size_m || 10;
   const halfSpan =
     baseGrid.coordinate_frame === 'lunar_local_m'
       ? cellSizeM / 2
-      : Math.max(8, cellSizeM / gsd / 2);
+      : Math.max(8, gsd ? cellSizeM / gsd / 2 : 8);
 
   const sceneUnresolvable =
     image?.coverage === 'missing' ||
-    image?.coverage === 'partial' ||
     !(image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0);
 
   const updatedCells = baseGrid.cells.map((cell) => {
@@ -238,16 +244,31 @@ function recalculateRiskGridWithBoxOverlap(
       const sizeM =
         typeof d.estimated_size_m === 'number'
           ? d.estimated_size_m
-          : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsd;
+          : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * (gsd ?? 0);
       return Math.max(acc, sizeM);
     }, 0);
 
+    const coverage = Math.max(0, Math.min(1, cell.coverage));
+    const cellAreaM2 = baseGrid.coordinate_frame === 'lunar_local_m'
+      ? cellSizeM * cellSizeM
+      : gsd ? cellSizeM * cellSizeM : null;
+    const density = cellAreaM2 && coverage > 0
+      ? (count / (cellAreaM2 * coverage)) * 100
+      : null;
     let nextClass: RiskClass = 'safe';
-    if ((sceneUnresolvable && cell.class === 'uncertain') || cell.coverage < minValidCoverage) {
+    if (sceneUnresolvable || coverage < minValidCoverage) {
       nextClass = 'uncertain';
-    } else if (maxBoulderM >= thresholds.unsafe_boulder_size_m || count >= thresholds.unsafe_boulder_count) {
+    } else if (
+      maxBoulderM >= thresholds.unsafe_boulder_size_m ||
+      count >= thresholds.unsafe_boulder_count ||
+      (density !== null && thresholds.unsafe_density_per_100m2 !== undefined && density >= thresholds.unsafe_density_per_100m2)
+    ) {
       nextClass = 'unsafe';
-    } else if (maxBoulderM >= thresholds.caution_boulder_size_m || count >= thresholds.caution_boulder_count) {
+    } else if (
+      maxBoulderM >= thresholds.caution_boulder_size_m ||
+      count >= thresholds.caution_boulder_count ||
+      (density !== null && thresholds.caution_density_per_100m2 !== undefined && density >= thresholds.caution_density_per_100m2)
+    ) {
       nextClass = 'caution';
     }
 
@@ -256,6 +277,7 @@ function recalculateRiskGridWithBoxOverlap(
       class: nextClass,
       boulder_count: count,
       max_size_m: count > 0 ? maxBoulderM : null,
+      density_per_100m2: density,
     };
   });
 
@@ -351,8 +373,9 @@ export function App() {
   const [pendingManifest, setPendingManifest] = useState<File | null>(null);
   const [showGsdOverride, setShowGsdOverride] = useState(false);
   const [gsdInput, setGsdInput] = useState(() =>
-    storedManifest.gsd_x_m_per_px ? String(storedManifest.gsd_x_m_per_px) : '0.50',
+    storedManifest.gsd_x_m_per_px ? String(storedManifest.gsd_x_m_per_px) : '',
   );
+  const [localizationErrorPxInput, setLocalizationErrorPxInput] = useState('');
   const [coverageInput, setCoverageInput] = useState<'valid' | 'partial' | 'missing'>(
     () => storedManifest.coverage,
   );
@@ -665,9 +688,10 @@ export function App() {
   }, [activeGrid, selectedImage, filteredDetections]);
 
   const divertCorridors = useMemo(() => {
-    if (!nominalUnsafe || !selectedImage || recommendedZones.length === 0) {
+    if ((!nominalUnsafe && !recommendedZones.length) || !selectedImage || recommendedZones.length === 0) {
       return [];
     }
+    if (!nominalUnsafe) return [];
     const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
     const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
     return computeDivertCorridors(
@@ -678,6 +702,82 @@ export function App() {
       affine,
     );
   }, [nominalUnsafe, selectedImage, recommendedZones, activeGrid, filteredDetections]);
+
+  const footprintEvaluation = useMemo(() => {
+    if (!footprintProbe || !selectedImage) return null;
+    return evaluateLandingFootprint(
+      footprintProbe.centerPx,
+      footprintProbe.diameter,
+      footprintProbe.unit,
+      selectedImage,
+      filteredDetections,
+      activeGrid,
+    );
+  }, [footprintProbe, selectedImage, filteredDetections, activeGrid]);
+
+  const shadowObscuredPct = useMemo(() => {
+    if (!layers.showShadowSweep || !selectedImage || filteredDetections.length === 0) return 0;
+    const gsdX =
+      selectedImage.gsd_x_m_per_px && selectedImage.gsd_x_m_per_px > 0
+        ? selectedImage.gsd_x_m_per_px
+        : 0.5;
+    const elevRad = (Math.max(5, Math.min(85, layers.sunElevationDeg)) * Math.PI) / 180;
+    const cotElev = 1 / Math.tan(elevRad);
+    let shadowAreaPx = 0;
+    for (const d of filteredDetections.slice(0, 400)) {
+      const wPx = Math.max(1, Math.abs(d.bbox_px[2] - d.bbox_px[0]));
+      const hPx = Math.max(1, Math.abs(d.bbox_px[3] - d.bbox_px[1]));
+      const heightM =
+        d.estimated_size_m && d.estimated_size_m > 0
+          ? d.estimated_size_m * 0.55
+          : (wPx + hPx) * 0.5 * gsdX * 0.55;
+      const shadowLenPx = (heightM * cotElev) / gsdX;
+      shadowAreaPx += Math.max(wPx, hPx) * shadowLenPx;
+    }
+    const totalPx = Math.max(1, selectedImage.width_px * selectedImage.height_px);
+    return Math.min(100, (shadowAreaPx / totalPx) * 100);
+  }, [layers.showShadowSweep, layers.sunElevationDeg, selectedImage, filteredDetections]);
+
+  const autonomousFailsafe = useMemo(() => {
+    if (!selectedImage) return null;
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return evaluateAutonomousFailsafe({
+      safeTerrainPct,
+      riskGrid: activeGrid,
+      detections: filteredDetections,
+      imageMetadata: selectedImage,
+      canvasFrame,
+      affine,
+      recommendedZones,
+      footprintEvaluation,
+      shadowObscuredPct,
+    });
+  }, [
+    selectedImage,
+    activeGrid,
+    safeTerrainPct,
+    filteredDetections,
+    recommendedZones,
+    footprintEvaluation,
+    shadowObscuredPct,
+  ]);
+
+  const activeDivertCorridors = useMemo(() => {
+    if ((!nominalUnsafe && !autonomousFailsafe?.active) || !selectedImage || recommendedZones.length === 0) {
+      return [];
+    }
+    if (divertCorridors.length > 0) return divertCorridors;
+    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
+    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
+    return computeDivertCorridors(
+      recommendedZones,
+      filteredDetections,
+      selectedImage,
+      canvasFrame,
+      affine,
+    );
+  }, [nominalUnsafe, autonomousFailsafe?.active, divertCorridors, selectedImage, recommendedZones, activeGrid, filteredDetections]);
 
   const handleSetTraverseMode = useCallback((next: boolean) => {
     setTraverseMode(next);
@@ -690,13 +790,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const shouldShowSafe = isLowSafeTerrain || nominalUnsafe;
+    const shouldShowSafe =
+      isLowSafeTerrain || nominalUnsafe || Boolean(autonomousFailsafe?.active);
     setLayers((prev) =>
       prev.showSafeZones === shouldShowSafe
         ? prev
         : { ...prev, showSafeZones: shouldShowSafe },
     );
-  }, [isLowSafeTerrain, nominalUnsafe, activeGrid]);
+  }, [isLowSafeTerrain, nominalUnsafe, autonomousFailsafe?.active, activeGrid]);
+
+  const lastAutoFailsafeSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autonomousFailsafe?.active) {
+      lastAutoFailsafeSigRef.current = null;
+      return;
+    }
+    const sig = `${results?.job_id ?? 'nojob'}:${autonomousFailsafe.triggerSignature}`;
+    if (lastAutoFailsafeSigRef.current === sig) return;
+    lastAutoFailsafeSigRef.current = sig;
+
+    if (autonomousFailsafe.autoSelectedZone) {
+      const zone = autonomousFailsafe.autoSelectedZone;
+      setSelectedLandingZoneId(zone.id);
+      setFocusedLandingZone({ id: zone.id, nonce: Date.now() });
+    }
+    setVerdictDismissed(false);
+    setVerdictNonce((n) => n + 1);
+  }, [autonomousFailsafe, results?.job_id]);
 
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
@@ -826,6 +946,9 @@ export function App() {
         image_id: selectedImage.image_id,
         threshold_profile: selectedProfile,
         size_method: 'max_bbox_extent',
+        ...(localizationErrorPxInput.trim() && Number(localizationErrorPxInput) >= 0
+          ? { model_localization_error_px: Number(localizationErrorPxInput) }
+          : {}),
         include_landing_advice: false,
         detection_options: {
           confidence_threshold: 0.30,
@@ -874,6 +997,16 @@ export function App() {
     }
   }
 
+  function handleSelectRasterFile(file: File | null) {
+    setPendingFile(file);
+    setPendingManifest(null);
+    // Metadata belongs to a specific raster. Require a matching sidecar or a
+    // fresh manual scale entry instead of carrying the previous image's scale.
+    setGsdInput('');
+    setCoverageInput('missing');
+    persistManifestTemplate(DEFAULT_STORED_MANIFEST);
+  }
+
   async function handleSelectManifestFile(file: File | null) {
     setPendingManifest(file);
     if (!file) return;
@@ -883,7 +1016,7 @@ export function App() {
       const gx =
         typeof parsed.gsd_x_m_per_px === 'number' && parsed.gsd_x_m_per_px > 0
           ? parsed.gsd_x_m_per_px
-          : storedManifest.gsd_x_m_per_px;
+          : null;
       const gy =
         typeof parsed.gsd_y_m_per_px === 'number' && parsed.gsd_y_m_per_px > 0
           ? parsed.gsd_y_m_per_px
@@ -891,7 +1024,7 @@ export function App() {
       const cov =
         parsed.coverage === 'valid' || parsed.coverage === 'partial' || parsed.coverage === 'missing'
           ? parsed.coverage
-          : storedManifest.coverage;
+          : 'missing';
       const frame =
         parsed.coordinate_frame === 'lunar_local_m' ? 'lunar_local_m' : 'image_px';
       const next: StoredManifestTemplate = {
@@ -903,7 +1036,7 @@ export function App() {
         sourceName: file.name,
       };
       persistManifestTemplate(next);
-      if (gx) setGsdInput(String(gx));
+      setGsdInput(gx ? String(gx) : '');
       setCoverageInput(cov);
       setUploadError(null);
     } catch {
@@ -918,8 +1051,7 @@ export function App() {
     try {
       const prepared = await downscaleRasterFile(pendingFile, 1024, 0.88, 1600);
       const parsedGsd = Number(gsdInput);
-      const baseGsd =
-        Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : storedManifest.gsd_x_m_per_px;
+      const baseGsd = Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : null;
       const effectiveGsdX = baseGsd ? baseGsd * prepared.scaleX : null;
       const effectiveGsdY = baseGsd ? baseGsd * prepared.scaleY : null;
       const sourceStem = pendingFile.name.replace(/\.[^.]+$/, '') || 'nac_scene';
@@ -959,8 +1091,8 @@ export function App() {
           gsd_x_m_per_px: effectiveGsdX,
           gsd_y_m_per_px: effectiveGsdY,
           coverage: coverageInput,
-          coordinate_frame: storedManifest.coordinate_frame,
-          image_to_lunar: storedManifest.image_to_lunar,
+          coordinate_frame: 'image_px',
+          image_to_lunar: null,
         };
         manifestToSend = new File(
           [JSON.stringify(autoManifest, null, 2)],
@@ -1410,10 +1542,15 @@ export function App() {
                 onChangeTraverseMode={handleSetTraverseMode}
                 crossSectionMode={crossSectionMode}
                 onChangeCrossSectionMode={handleSetCrossSectionMode}
-                landingZones={layers.showSafeZones || nominalUnsafe ? recommendedZones : []}
-                divertCorridors={divertCorridors}
+                landingZones={
+                  layers.showSafeZones || nominalUnsafe || Boolean(autonomousFailsafe?.active)
+                    ? recommendedZones
+                    : []
+                }
+                divertCorridors={activeDivertCorridors}
                 selectedLandingZoneId={selectedLandingZoneId}
                 focusedLandingZone={focusedLandingZone}
+                autonomousFailsafe={autonomousFailsafe}
                 onSelect={(f) => {
                   setSelectedFeature(f);
                   if (f) {
@@ -1422,7 +1559,13 @@ export function App() {
                     setInspectorSubTab('boulders');
                   }
                 }}
-                onPlaceProbe={() => {}}
+                onPlaceProbe={(centerPx) =>
+                  setFootprintProbe({
+                    centerPx,
+                    diameter: selectedProfile === 'rover' ? 8 : 25,
+                    unit: 'm',
+                  })
+                }
                 onAddTraverseWaypoint={() => {}}
                 onSelectLandingCandidate={handleSelectCandidate}
                 onSelectLandingZone={(zone) => setSelectedLandingZoneId(zone?.id ?? null)}
@@ -1536,14 +1679,16 @@ export function App() {
             recommendedZones={recommendedZones}
             selectedLandingZoneId={selectedLandingZoneId}
             onLocateLandingZone={handleLocateLandingZone}
+            autonomousFailsafe={autonomousFailsafe}
             pendingFile={pendingFile}
             pendingManifest={pendingManifest}
-            onChangePendingFile={setPendingFile}
+            onChangePendingFile={handleSelectRasterFile}
             onOpenCamera={() => setCameraOpen(true)}
             onSelectManifestFile={(f) => void handleSelectManifestFile(f)}
             showGsdOverride={showGsdOverride}
             onToggleGsdOverride={() => setShowGsdOverride((v) => !v)}
             gsdInput={gsdInput}
+            localizationErrorPxInput={localizationErrorPxInput}
             coverageInput={coverageInput}
             onChangeGsdInput={(val) => {
               setGsdInput(val);
@@ -1555,8 +1700,18 @@ export function App() {
                   gsd_y_m_per_px: num,
                   sourceName: `Custom (${num.toFixed(2)} m/px · ${coverageInput})`,
                 });
+              } else if (val.trim() === '') {
+                persistManifestTemplate({
+                  ...storedManifest,
+                  gsd_x_m_per_px: null,
+                  gsd_y_m_per_px: null,
+                  coverage: 'missing',
+                  sourceName: 'No verified image scale',
+                });
+                setCoverageInput('missing');
               }
             }}
+            onChangeLocalizationErrorPxInput={setLocalizationErrorPxInput}
             onChangeCoverageInput={(cov) => {
               setCoverageInput(cov);
               persistManifestTemplate({
@@ -1568,8 +1723,8 @@ export function App() {
             storedManifestSourceName={storedManifest.sourceName}
             onResetManifestTemplate={() => {
               persistManifestTemplate(DEFAULT_STORED_MANIFEST);
-              setGsdInput('0.50');
-              setCoverageInput('valid');
+              setGsdInput('');
+              setCoverageInput('missing');
               setPendingManifest(null);
             }}
             isUploading={isUploading}
@@ -1647,22 +1802,35 @@ export function App() {
             <div className="font-mono text-[11px] opacity-85 truncate">
               {landingVerdict.subtitle}
             </div>
-            {(isLowSafeTerrain || nominalUnsafe) && recommendedZones.length > 0 && (
-              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 space-y-0.5">
-                <div className="truncate">
-                  Nearest Safe Pad: {recommendedZones[0].rank} (
-                  {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
-                  {recommendedZones[0].nearestBoulderM !== null
-                    ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
-                    : 'No Boulders Detected'}
-                  )
-                </div>
-                {divertCorridors[0] && (
+            {(isLowSafeTerrain || nominalUnsafe || autonomousFailsafe?.active) && (
+              <div className="font-mono text-[11px] font-semibold mt-0.5 space-y-0.5">
+                {autonomousFailsafe?.active && (
+                  <div
+                    className={
+                      autonomousFailsafe.severity === 'critical'
+                        ? 'text-[#ff8b86]'
+                        : 'text-amber-300'
+                    }
+                  >
+                    {autonomousFailsafe.throttleAdvisory}
+                  </div>
+                )}
+                {recommendedZones.length > 0 && (
+                  <div className="text-[#10b981] truncate">
+                    Nearest Safe Pad: {recommendedZones[0].rank} (
+                    {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
+                    {recommendedZones[0].nearestBoulderM !== null
+                      ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
+                      : 'No Boulders Detected'}
+                    )
+                  </div>
+                )}
+                {activeDivertCorridors[0] && (
                   <div className="text-[10.5px] text-sky-300 font-medium truncate">
-                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
-                    {divertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
-                    {divertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
-                    {divertCorridors[0].landmarkLock}
+                    Divert: ΔR {activeDivertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
+                    {activeDivertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
+                    {activeDivertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
+                    {activeDivertCorridors[0].landmarkLock}
                   </div>
                 )}
               </div>

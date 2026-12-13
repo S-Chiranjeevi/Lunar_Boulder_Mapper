@@ -309,12 +309,30 @@ def extract_ml_landing_candidates(
         det_points.append((bx, by, est_f, conf))
 
     cell_rects: list[tuple[tuple[float, float, float, float], str]] = []
+    safe_terrain_pct: float | None = None
+    uncertain_cell_pct = 0.0
+    nominal_center_class: str | None = None
     if risk_grid and isinstance(risk_grid.get("cells"), Sequence):
+        raw_cells = list(risk_grid["cells"])
         cell_size_m = float(risk_grid.get("cell_size_m", 10.0))
         grid_frame = str(risk_grid.get("coordinate_frame", "image_px"))
-        for cell in risk_grid["cells"]:
+        for cell in raw_cells:
             rect = _cell_bounds_px(cell, cell_size_m, image_metadata, grid_frame, affine)
             cell_rects.append((rect, str(cell.get("class", "uncertain"))))
+        if raw_cells:
+            safe_cells = sum(1 for c in raw_cells if str(c.get("class")) == "safe")
+            uncertain_cells = sum(1 for c in raw_cells if str(c.get("class")) == "uncertain")
+            safe_terrain_pct = round((safe_cells / len(raw_cells)) * 100.0, 2)
+            uncertain_cell_pct = round((uncertain_cells / len(raw_cells)) * 100.0, 2)
+        center_x = width_px * 0.5
+        center_y = height_px * 0.5
+        for rect, cls_name in cell_rects:
+            if rect[0] <= center_x <= rect[2] and rect[1] <= center_y <= rect[3]:
+                nominal_center_class = cls_name
+                break
+
+    confs = [c for _, _, _, c in det_points if math.isfinite(c)]
+    low_confidence_scene = bool(confs) and (sum(confs) / len(confs)) < 0.40
 
     pad_x = min(width_px * 0.35, max(rx, width_px * 0.08))
     pad_y = min(height_px * 0.35, max(ry, height_px * 0.08))
@@ -449,6 +467,11 @@ def extract_ml_landing_candidates(
         "radius_px_x": round(rx, 2),
         "radius_px_y": round(ry, 2),
         "coordinate_frame": "lunar_local_m" if affine is not None else "image_px",
+        "safe_terrain_pct": safe_terrain_pct,
+        "uncertain_cell_pct": uncertain_cell_pct,
+        "uncertain_scene": uncertain_scene,
+        "nominal_center_class": nominal_center_class,
+        "low_confidence_scene": low_confidence_scene,
         "candidates": selected,
     }
 
@@ -1153,6 +1176,61 @@ def fuse_ml_and_gemini_decisions(
     else:
         consensus_status = "conditional_consensus"
 
+    def _candidate_safe_pct(cand: Mapping[str, Any]) -> float:
+        counts = cand.get("cell_counts") or {}
+        total = sum(int(counts.get(k, 0)) for k in ("safe", "caution", "unsafe", "uncertain"))
+        if total > 0:
+            return (int(counts.get("safe", 0)) / total) * 100.0
+        return 100.0 if cand.get("ml_verdict") == "clear" else 0.0
+
+    safe_terrain_pct = ml_analysis.get("safe_terrain_pct")
+    uncertain_cell_pct = float(ml_analysis.get("uncertain_cell_pct") or 0.0)
+    uncertain_scene = bool(ml_analysis.get("uncertain_scene", False))
+    nominal_center_class = ml_analysis.get("nominal_center_class")
+    low_confidence_scene = bool(ml_analysis.get("low_confidence_scene", False))
+
+    failsafe_triggered = (
+        (safe_terrain_pct is not None and float(safe_terrain_pct) < 50.0)
+        or consensus_status == "no_mutually_safe_zone"
+        or nominal_center_class in {"unsafe", "uncertain"}
+        or uncertain_scene
+        or uncertain_cell_pct > 35.0
+        or low_confidence_scene
+        or (joint_winner is not None and joint_winner.get("final_verdict") == "unsafe")
+        or (joint_winner is not None and joint_winner.get("ml_verdict") == "uncertain")
+    )
+
+    autonomous_action = "NOMINAL"
+    engine_throttle_advisory = "NOMINAL DESCENT · >=50% SAFE TERRAIN VERIFIED"
+    auto_selected_safe_zone: dict[str, Any] | None = None
+
+    if failsafe_triggered:
+        safe_candidate = next(
+            (
+                cand
+                for cand in fused
+                if cand.get("final_verdict") != "unsafe" and _candidate_safe_pct(cand) >= 50.0
+            ),
+            None,
+        )
+        if safe_candidate is not None:
+            autonomous_action = "AUTO_DIVERT_AND_THROTTLE_DOWN"
+            engine_throttle_advisory = "AUTO ENGINE THROTTLE DOWN · REDUCE DESCENT RATE"
+            auto_selected_safe_zone = {
+                "candidate_id": safe_candidate["candidate_id"],
+                "center_px": safe_candidate["center_px"],
+                "center_lunar_m": safe_candidate.get("center_lunar_m"),
+                "safe_pct": round(_candidate_safe_pct(safe_candidate), 1),
+                "joint_score": safe_candidate["joint_score"],
+                "ml_score": safe_candidate["ml_score"],
+                "final_verdict": safe_candidate["final_verdict"],
+            }
+        else:
+            autonomous_action = "AUTO_THROTTLE_DOWN_HOVER_HOLD"
+            engine_throttle_advisory = (
+                "CRITICAL: AUTO HOVER-HOLD & ENGINE THROTTLE DOWN — NO >=50% SAFE ZONE FOUND"
+            )
+
     return {
         "screening_only": True,
         "consensus_status": consensus_status,
@@ -1171,6 +1249,9 @@ def fuse_ml_and_gemini_decisions(
             and joint_winner_id != ml_solo_winner_id
         ),
         "scene_terrain_summary": str(gemini_analysis.get("scene_terrain_summary", "")),
+        "autonomous_action": autonomous_action,
+        "engine_throttle_advisory": engine_throttle_advisory,
+        "auto_selected_safe_zone": auto_selected_safe_zone,
         "candidates": fused,
         "disclaimer": (
             "Joint YOLOv8 boulder-risk + Gemini multimodal terrain screening aid only. "

@@ -42,6 +42,7 @@ export interface RiskCell {
   boulder_count: number;
   max_size_m: number | null;
   coverage: number;
+  density_per_100m2?: number | null;
   reason_codes: string[];
 }
 
@@ -60,6 +61,8 @@ export interface ThresholdConfig {
   unsafe_boulder_size_m: number;
   caution_boulder_count: number;
   unsafe_boulder_count: number;
+  caution_density_per_100m2?: number;
+  unsafe_density_per_100m2?: number;
   min_confidence: number;
   min_cell_coverage: number;
   require_lunar_transform_for_safe: boolean;
@@ -114,6 +117,7 @@ export interface JobCreateRequest {
   thresholds?: ThresholdConfig;
   confidence_threshold?: number;
   size_method?: SizeMethod;
+  model_localization_error_px?: number;
   require_georeferencing?: boolean;
   detection_options?: DetectionOptions;
   include_landing_advice?: boolean;
@@ -199,6 +203,20 @@ export interface LandingAdvice {
   joint_winner_id: string | null;
   decision_changed_by_gemini: boolean;
   scene_terrain_summary: string;
+  autonomous_action?:
+    | 'NOMINAL'
+    | 'AUTO_DIVERT_AND_THROTTLE_DOWN'
+    | 'AUTO_THROTTLE_DOWN_HOVER_HOLD';
+  engine_throttle_advisory?: string;
+  auto_selected_safe_zone?: {
+    candidate_id: string;
+    center_px: [number, number];
+    center_lunar_m: [number, number] | null;
+    safe_pct?: number | null;
+    joint_score: number;
+    ml_score: number;
+    final_verdict: 'joint_recommended' | 'conditional' | 'unsafe';
+  } | null;
   candidates: LandingCandidate[];
   disclaimer?: string;
 }

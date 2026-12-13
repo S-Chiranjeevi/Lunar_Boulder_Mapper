@@ -99,8 +99,9 @@ export function LandingAdvisorPanel({
       </div>
 
       <p className="text-[11px] text-[#a8a498] leading-relaxed">
-        YOLOv8n + RiskGrid proposes top boulder-free zones; Gemini Vision inspects crater rims,
-        slopes, and shadows. Both hold mutual safety veto power.
+        YOLOv8n + RiskGrid proposes top boulder-clear zones; Gemini reviews image cues such as
+        crater rims and shadowed walls. It does not calculate slope angles; treat both votes as
+        screening guidance. Either model can veto a candidate.
       </p>
 
       <form onSubmit={handleSubmit} className="ms-well p-3 flex flex-col gap-2.5">
@@ -226,6 +227,26 @@ export function LandingAdvisorPanel({
                 <div className="text-[#65b995] font-semibold">{advice.joint_winner_id ?? '—'}</div>
               </div>
             </div>
+
+            {advice.engine_throttle_advisory &&
+              advice.autonomous_action &&
+              advice.autonomous_action !== 'NOMINAL' && (
+                <div
+                  className={`rounded border px-2 py-1.5 text-[10.5px] font-mono ${
+                    advice.autonomous_action === 'AUTO_THROTTLE_DOWN_HOVER_HOLD'
+                      ? 'bg-rose-950/90 border-[#d83933] text-rose-100'
+                      : 'bg-amber-950/80 border-amber-400/70 text-amber-100'
+                  }`}
+                >
+                  <div className="font-bold">{advice.engine_throttle_advisory}</div>
+                  {advice.auto_selected_safe_zone && (
+                    <div className="text-[#10b981] mt-0.5">
+                      Auto-Selected Safe Zone: {advice.auto_selected_safe_zone.candidate_id} (
+                      {advice.auto_selected_safe_zone.safe_pct?.toFixed(0) ?? '--'}% safe)
+                    </div>
+                  )}
+                </div>
+              )}
 
             {advice.scene_terrain_summary && (
               <p className="text-[11px] text-[#c8c4b8] leading-relaxed">

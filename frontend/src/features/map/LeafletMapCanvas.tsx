@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Activity, Maximize2, Minus, Plus, Route, X } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Maximize2,
+  Minus,
+  Plus,
+  Route,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
 import {
   CircleMarker,
   ImageOverlay,
@@ -29,6 +39,7 @@ import {
   riskCellToLeafletBounds,
   type LunarAffine2D,
 } from './coordinates';
+import type { AutonomousFailsafeEvaluation } from './autonomousFailsafe';
 import type { RecommendedLandingZone } from './landingZones';
 import {
   computeBoulderShadowPolygons,
@@ -81,6 +92,7 @@ interface LeafletMapCanvasProps {
   divertCorridors?: DivertCorridor[];
   selectedLandingZoneId?: string | null;
   focusedLandingZone?: { id: string; nonce: number } | null;
+  autonomousFailsafe?: AutonomousFailsafeEvaluation | null;
   onSelect: (feature: SelectedMapFeature) => void;
   onPlaceProbe: (centerPx: [number, number]) => void;
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
@@ -240,6 +252,7 @@ function MapInteractionHandler({
   onAddTraverseWaypoint,
   onPlaceTraversePoint,
   onPlaceCrossSectionPoint,
+  onOutOfBounds,
 }: {
   toolMode: MapToolMode;
   traverseMode: boolean;
@@ -252,6 +265,7 @@ function MapInteractionHandler({
   onAddTraverseWaypoint: (ptPx: [number, number]) => void;
   onPlaceTraversePoint: (pt: TraverseLatLng) => void;
   onPlaceCrossSectionPoint: (pt: MapLatLng) => void;
+  onOutOfBounds: (toolLabel: string) => void;
 }) {
   useMapEvents({
     mousemove(e) {
@@ -260,16 +274,30 @@ function MapInteractionHandler({
     click(e) {
       const clickLatLng: [number, number] = [e.latlng.lat, e.latlng.lng];
       if (crossSectionMode) {
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) {
+          onOutOfBounds('Cross-Section Profiler');
+          return;
+        }
         onPlaceCrossSectionPoint(clickLatLng);
       } else if (traverseMode) {
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) {
+          onOutOfBounds('Traverse Planner');
+          return;
+        }
         onPlaceTraversePoint(clickLatLng);
       } else if (toolMode === 'probe') {
-        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) return;
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) {
+          onOutOfBounds('Footprint Probe');
+          return;
+        }
         onPlaceProbe(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
       } else if (toolMode === 'traverse') {
-        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) return;
+        if (!isLatLngInsideImageBounds(clickLatLng, imageMetadata, canvasFrame, affine)) {
+          onOutOfBounds('Traverse Planner');
+          return;
+        }
         onAddTraverseWaypoint(
           leafletLatLngToClampedPx(e.latlng.lat, e.latlng.lng, imageMetadata, canvasFrame, affine),
         );
@@ -469,6 +497,7 @@ export function LeafletMapCanvas({
   divertCorridors = [],
   selectedLandingZoneId,
   focusedLandingZone = null,
+  autonomousFailsafe = null,
   onSelect,
   onPlaceProbe,
   onAddTraverseWaypoint,
@@ -486,8 +515,39 @@ export function LeafletMapCanvas({
   const [crossSectionPoints, setCrossSectionPoints] = useState<MapLatLng[]>([]);
   const [luminanceGrid, setLuminanceGrid] = useState<LuminanceGrid | null>(null);
   const [internalSelectedLzId, setInternalSelectedLzId] = useState<string | null>(null);
+  const [outOfBoundsWarning, setOutOfBoundsWarning] = useState<string | null>(null);
+  const outOfBoundsTimerRef = useRef<number | null>(null);
   const mapStageRef = useRef<HTMLDivElement | null>(null);
   const combinedFitNonce = localFitNonce + fitSignal;
+
+  useEffect(() => {
+    return () => {
+      if (outOfBoundsTimerRef.current !== null) {
+        window.clearTimeout(outOfBoundsTimerRef.current);
+      }
+    };
+  }, []);
+
+  function clearOutOfBoundsWarning() {
+    if (outOfBoundsTimerRef.current !== null) {
+      window.clearTimeout(outOfBoundsTimerRef.current);
+      outOfBoundsTimerRef.current = null;
+    }
+    setOutOfBoundsWarning(null);
+  }
+
+  function triggerOutOfBoundsWarning(toolLabel: string) {
+    setOutOfBoundsWarning(
+      `INVALID · ${toolLabel} point must be placed inside the lunar image boundary`,
+    );
+    if (outOfBoundsTimerRef.current !== null) {
+      window.clearTimeout(outOfBoundsTimerRef.current);
+    }
+    outOfBoundsTimerRef.current = window.setTimeout(() => {
+      setOutOfBoundsWarning(null);
+      outOfBoundsTimerRef.current = null;
+    }, 3200);
+  }
 
   const activeSelectedLzId =
     selectedLandingZoneId !== undefined ? selectedLandingZoneId : internalSelectedLzId;
@@ -566,22 +626,27 @@ export function LeafletMapCanvas({
     [imageMetadata, resultFrame],
   );
 
-  function clampInteractivePoint(pt: [number, number]): [number, number] | null {
+  function clampInteractivePoint(
+    pt: [number, number],
+    toolLabel: string,
+  ): [number, number] | null {
     if (!isLatLngInsideImageBounds(pt, imageMetadata, canvasFrame, affine)) {
+      triggerOutOfBoundsWarning(toolLabel);
       return null;
     }
+    clearOutOfBoundsWarning();
     const edgePadPx = Math.min(8, Math.min(imageMetadata.width_px, imageMetadata.height_px) * 0.015);
     return clampLatLngToImageBounds(pt, imageMetadata, canvasFrame, affine, edgePadPx);
   }
 
   function handlePlaceTraversePoint(pt: TraverseLatLng) {
-    const clamped = clampInteractivePoint(pt);
+    const clamped = clampInteractivePoint(pt, 'Traverse Planner');
     if (!clamped) return;
     setTraversePoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
   }
 
   function handlePlaceCrossSectionPoint(pt: MapLatLng) {
-    const clamped = clampInteractivePoint(pt);
+    const clamped = clampInteractivePoint(pt, 'Cross-Section Profiler');
     if (!clamped) return;
     setCrossSectionPoints((prev) => (prev.length === 1 ? [prev[0], clamped] : [clamped]));
   }
@@ -882,10 +947,76 @@ export function LeafletMapCanvas({
           </button>
         </div>
 
+        {/* Non-dismissible Autonomous Failsafe Status & Propulsion Alert Banner */}
+        {autonomousFailsafe && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-auto absolute top-3 left-3 right-14 z-[510] flex flex-wrap items-center justify-between gap-2 rounded-[6px] border px-3 py-1.5 font-mono text-[10.5px] shadow-xl backdrop-blur-md ${
+              autonomousFailsafe.severity === 'critical'
+                ? 'bg-rose-950/95 border-[#d83933] text-rose-100'
+                : autonomousFailsafe.severity === 'divert'
+                  ? 'bg-amber-950/95 border-amber-400/80 text-amber-100'
+                  : 'bg-[#111317]/95 border-emerald-500/55 text-emerald-100'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {autonomousFailsafe.severity === 'nominal' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : autonomousFailsafe.severity === 'critical' ? (
+                <ShieldAlert className="w-4 h-4 text-[#ff6b66] shrink-0 animate-pulse" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+              )}
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-bold tracking-wide text-white">
+                    {autonomousFailsafe.stateLabel}
+                  </span>
+                  {autonomousFailsafe.divertStatus &&
+                    autonomousFailsafe.severity !== 'critical' && (
+                      <span className="text-[#10b981] font-semibold">
+                        · {autonomousFailsafe.divertStatus}
+                      </span>
+                    )}
+                </div>
+                {autonomousFailsafe.active && (
+                  <div
+                    className={`text-[10px] font-semibold ${
+                      autonomousFailsafe.severity === 'critical'
+                        ? 'text-rose-200'
+                        : 'text-amber-200'
+                    }`}
+                  >
+                    {autonomousFailsafe.throttleAdvisory}
+                  </div>
+                )}
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-[3px] bg-black/60 border border-white/15 px-2 py-0.5 text-[9.5px] uppercase tracking-[0.12em] text-emerald-300 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Auto-Failsafe: ON
+            </span>
+          </div>
+        )}
+
+        {/* Prominent Red INVALID Alert Banner for Out-of-Bounds Placement */}
+        {outOfBoundsWarning && (
+          <div
+            role="alert"
+            className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-[520] max-w-[calc(100%-2rem)] rounded-[4px] bg-rose-950/95 border border-[#d83933] px-3 py-1.5 font-mono text-[11px] font-semibold text-rose-100 shadow-2xl flex items-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 text-[#ff6b66] shrink-0" />
+            <span>{outOfBoundsWarning}</span>
+          </div>
+        )}
+
         {/* Active Mode Indicator */}
         {(toolMode !== 'select' || isTraverseActive || isCrossSectionActive) && (
           <div
-            className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-[4px] bg-[#111317]/95 border text-[11px] font-mono text-slate-100 shadow-lg ${
+            className={`pointer-events-none absolute ${
+              outOfBoundsWarning ? 'top-28' : autonomousFailsafe ? 'top-16' : 'top-14'
+            } left-1/2 -translate-x-1/2 z-[450] px-3 py-1 rounded-[4px] bg-[#111317]/95 border text-[11px] font-mono text-slate-100 shadow-lg ${
               isCrossSectionActive ? 'border-sky-400/75' : 'border-[#d83933]/70'
             }`}
           >
@@ -1005,7 +1136,7 @@ export function LeafletMapCanvas({
         {activeLandingZone && (
           <div
             className={`absolute ${
-              isTraverseActive || traversePoints.length > 0 ? 'top-3 left-3' : 'bottom-3 left-3'
+              isTraverseActive || traversePoints.length > 0 ? 'top-16 left-3' : 'bottom-3 left-3'
             } z-[505] max-w-[320px] w-[calc(100%-1.5rem)] sm:w-[295px] pointer-events-auto rounded-[6px] bg-[#111317]/95 backdrop-blur-md border border-[#10b981]/60 px-3 py-2.5 text-[11px] text-slate-100 shadow-2xl`}
           >
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
@@ -1173,10 +1304,17 @@ export function LeafletMapCanvas({
           canvasFrame={canvasFrame}
           affine={affine}
           onCursorMove={(lat, lng) => setCursor({ lat, lng })}
-          onPlaceProbe={onPlaceProbe}
-          onAddTraverseWaypoint={onAddTraverseWaypoint}
+          onPlaceProbe={(pt) => {
+            clearOutOfBoundsWarning();
+            onPlaceProbe(pt);
+          }}
+          onAddTraverseWaypoint={(pt) => {
+            clearOutOfBoundsWarning();
+            onAddTraverseWaypoint(pt);
+          }}
           onPlaceTraversePoint={handlePlaceTraversePoint}
           onPlaceCrossSectionPoint={handlePlaceCrossSectionPoint}
+          onOutOfBounds={triggerOutOfBoundsWarning}
         />
         <div className="pointer-events-none absolute bottom-12 right-3 z-[450]">
           <DynamicScaleBar imageMetadata={imageMetadata} canvasFrame={canvasFrame} />

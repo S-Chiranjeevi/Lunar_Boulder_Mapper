@@ -462,6 +462,93 @@ class JointLandingAdvisorTests(unittest.TestCase):
             self.assertEqual(raw["recommended_candidate_id"], "L1")
             self.assertEqual(client.model, "adaption/gemma-4-26b-a4b-it")
 
+    def test_autonomous_failsafe_parity_divert_and_hover_hold(self) -> None:
+        # 1) <50% safe terrain overall, but L1 has >=50% safe cells -> AUTO_DIVERT_AND_THROTTLE_DOWN
+        ml_divert = {
+            "pad_diameter": 25.0,
+            "unit": "m",
+            "coordinate_frame": "image_px",
+            "safe_terrain_pct": 35.0,
+            "uncertain_scene": False,
+            "uncertain_cell_pct": 0.0,
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "ml_rank": 1,
+                    "center_px": [280.0, 280.0],
+                    "center_lunar_m": [1140.0, 1860.0],
+                    "boulders_inside": 0,
+                    "cell_counts": {"safe": 4, "caution": 0, "unsafe": 0, "uncertain": 0},
+                    "ml_verdict": "clear",
+                    "ml_score": 94.0,
+                }
+            ],
+        }
+        gem_divert = {
+            "scene_terrain_summary": "Rough cratered field with clear south-east shelf.",
+            "recommended_candidate_id": "L1",
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "gemini_score": 88.0,
+                    "verdict": "recommended",
+                    "terrain_type": "smooth mare shelf",
+                    "slope_shadow_risk": "low",
+                    "crater_hazard": "low",
+                    "surface_roughness": "smooth",
+                    "visual_hazards": [],
+                    "reasoning": "Flat sunlit shelf clear of boulders.",
+                }
+            ],
+        }
+        res_divert = fuse_ml_and_gemini_decisions(ml_divert, gem_divert)
+        self.assertEqual(res_divert["autonomous_action"], "AUTO_DIVERT_AND_THROTTLE_DOWN")
+        self.assertIn("THROTTLE DOWN", res_divert["engine_throttle_advisory"])
+        self.assertIsNotNone(res_divert["auto_selected_safe_zone"])
+        self.assertEqual(res_divert["auto_selected_safe_zone"]["candidate_id"], "L1")
+
+        # 2) Unsafe/uncertain scene with no >=50% safe candidate -> AUTO_THROTTLE_DOWN_HOVER_HOLD
+        ml_hold = {
+            "pad_diameter": 25.0,
+            "unit": "m",
+            "coordinate_frame": "image_px",
+            "safe_terrain_pct": 12.0,
+            "uncertain_scene": True,
+            "uncertain_cell_pct": 60.0,
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "ml_rank": 1,
+                    "center_px": [120.0, 120.0],
+                    "boulders_inside": 4,
+                    "cell_counts": {"safe": 0, "caution": 0, "unsafe": 2, "uncertain": 2},
+                    "ml_verdict": "unsafe",
+                    "ml_score": 20.0,
+                }
+            ],
+        }
+        gem_hold = {
+            "scene_terrain_summary": "All terrain hazardous or obscured.",
+            "recommended_candidate_id": "L1",
+            "candidates": [
+                {
+                    "candidate_id": "L1",
+                    "gemini_score": 25.0,
+                    "verdict": "veto",
+                    "terrain_type": "crater floor",
+                    "slope_shadow_risk": "high",
+                    "crater_hazard": "high",
+                    "surface_roughness": "rough",
+                    "visual_hazards": ["boulder field", "deep shadow"],
+                    "reasoning": "Hazardous boulder concentration.",
+                }
+            ],
+        }
+        res_hold = fuse_ml_and_gemini_decisions(ml_hold, gem_hold)
+        self.assertEqual(res_hold["autonomous_action"], "AUTO_THROTTLE_DOWN_HOVER_HOLD")
+        self.assertIn("HOVER-HOLD", res_hold["engine_throttle_advisory"])
+        self.assertIsNone(res_hold["auto_selected_safe_zone"])
+
 
 if __name__ == "__main__":
     unittest.main()

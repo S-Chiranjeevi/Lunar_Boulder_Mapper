@@ -1,4 +1,12 @@
 export { AnalysisMapViewer, type AnalysisMapViewerProps } from './AnalysisMapViewer';
+export {
+  evaluateAutonomousFailsafe,
+  type AutonomousActionType,
+  type AutonomousFailsafeEvaluation,
+  type AutonomousFailsafeInput,
+  type AutonomousFailsafeStateLabel,
+  type AutonomousReasonCode,
+} from './autonomousFailsafe';
 export { InspectionPanel } from './InspectionPanel';
 export { LayerControls } from './LayerControls';
 export { LeafletMapCanvas } from './LeafletMapCanvas';
