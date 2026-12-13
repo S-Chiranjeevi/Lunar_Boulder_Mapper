@@ -315,6 +315,7 @@ function requestGyroFromUserGesture(): void {
 }
 
 export function App() {
+  const rasterFileInputRef = useRef<HTMLInputElement | null>(null);
   const [showCover, setShowCover] = useState(() => !shouldStartInRoverMode());
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     shouldStartInRoverMode() ? 'rover_monitor' : '2d_map',
@@ -1219,6 +1220,20 @@ export function App() {
 
   return (
     <div className="moonsafe-space min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#060818] text-[#f1f5f9] select-none">
+      <input
+        ref={rasterFileInputRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.tif,.tiff"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0] ?? null;
+          event.currentTarget.value = '';
+          if (!file) return;
+          setPendingFile(file);
+          setHudTab('input');
+          setRailVisible(true);
+        }}
+      />
       {/* Top Orbital HUD Bar */}
       <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-1.5 min-w-0">
@@ -1322,7 +1337,7 @@ export function App() {
             onSelectViewMode={handleSelectViewMode}
             variant="desktop"
             showSceneCycle={false}
-            showModeTabs
+            showModeTabs={false}
             layers={layers}
             onChangeLayers={handleTopLayerChange}
             detectionCount={filteredDetections.length}
@@ -1348,6 +1363,7 @@ export function App() {
           onCycleScene={cycleScene}
           onSelectViewMode={handleSelectViewMode}
           variant="mobile"
+          showModeTabs={false}
           layers={layers}
           onChangeLayers={handleTopLayerChange}
           detectionCount={filteredDetections.length}
@@ -1425,6 +1441,7 @@ export function App() {
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
+                      rasterFileInputRef.current?.click();
                     }}
                     className="ms-btn-primary text-sm lg:text-xs font-semibold lg:font-medium px-5 py-3 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
                   >
@@ -1551,6 +1568,8 @@ export function App() {
         {/* Floating Right Tactical Drawer (in-flow below stage on mobile, floating right rail on lg+) */}
         {railVisible && viewMode !== 'rover_monitor' && (
           <TacticalDrawer
+            viewMode={viewMode}
+            onSelectViewMode={handleSelectViewMode}
             hudTab={hudTab}
             onChangeHudTab={setHudTab}
             inspectorSubTab={inspectorSubTab}
@@ -1560,6 +1579,7 @@ export function App() {
               setViewMode('2d_map');
               setFitSignal((n) => n + 1);
             }}
+            onRequestUpload={() => rasterFileInputRef.current?.click()}
             sceneTitle={sceneTitle}
             sceneProduct={sceneProduct}
             gsdDisplay={gsdDisplay}

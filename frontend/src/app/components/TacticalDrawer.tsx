@@ -4,12 +4,14 @@ import {
   Camera,
   ChevronRight,
   Columns2,
+  Compass,
   Download,
   FileJson,
   Globe,
   Layers,
   Loader2,
   MapPin,
+  Mountain,
   Play,
   RefreshCw,
   Search,
@@ -42,17 +44,21 @@ import type {
   RiskGrid,
   ThresholdProfile,
 } from '../types/contracts';
+import type { WorkbenchViewMode } from './WorkbenchToolbars';
 
-export type HudTab = 'overview' | 'input' | 'thresholds' | 'inspector';
+export type HudTab = 'overview' | 'input' | 'thresholds' | 'inspector' | 'views';
 export type InspectorSubTab = 'landing' | 'layers' | 'boulders';
 
 interface TacticalDrawerProps {
+  viewMode: WorkbenchViewMode;
+  onSelectViewMode: (mode: WorkbenchViewMode) => void;
   hudTab: HudTab;
   onChangeHudTab: (tab: HudTab) => void;
   inspectorSubTab: InspectorSubTab;
   onChangeInspectorSubTab: (sub: InspectorSubTab) => void;
   onCollapse: () => void;
   onOpen2DMap: () => void;
+  onRequestUpload: () => void;
 
   sceneTitle: string;
   sceneProduct: string;
@@ -133,12 +139,15 @@ interface TacticalDrawerProps {
 }
 
 export function TacticalDrawer({
+  viewMode,
+  onSelectViewMode,
   hudTab,
   onChangeHudTab,
   inspectorSubTab,
   onChangeInspectorSubTab,
   onCollapse,
   onOpen2DMap,
+  onRequestUpload,
   sceneTitle,
   sceneProduct,
   gsdDisplay,
@@ -209,7 +218,6 @@ export function TacticalDrawer({
   onSelectFeature,
   onHoverDetection,
 }: TacticalDrawerProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
@@ -254,10 +262,11 @@ export function TacticalDrawer({
             >
               {(
                 [
-                  { id: 'input', label: 'Input scene', icon: Upload },
                   { id: 'overview', label: 'Overview', icon: Globe },
+                  { id: 'input', label: 'Input scene', icon: Upload },
                   { id: 'thresholds', label: 'Thresholds', icon: Activity },
                   { id: 'inspector', label: 'Inspector', icon: Layers },
+                  { id: 'views', label: 'Views', icon: Compass },
                 ] as const
               ).map((tab) => (
                 <button
@@ -283,6 +292,43 @@ export function TacticalDrawer({
       {/* Tab Content */}
       <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 lg:p-3 flex flex-col gap-4 lg:gap-2.5 text-base lg:text-xs select-text">
         {/* OVERVIEW TAB */}
+        {hudTab === 'views' && (
+          <section className="flex flex-col gap-3">
+            <div>
+              <h2 className="text-base lg:text-sm font-semibold text-slate-100">Views</h2>
+              <p className="mt-1 text-xs text-slate-400">Choose how to inspect the active lunar scene.</p>
+            </div>
+            <div role="group" aria-label="Scene views" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(
+                [
+                  { id: '3d_orbit', label: '3D Orbit', description: 'Browse lunar scenes around the Moon.', icon: Globe },
+                  { id: '3d_surface', label: '3D Surface', description: 'Inspect surface relief for the loaded raster.', icon: Mountain },
+                  { id: '2d_map', label: '2D Hazard Map', description: 'View raster, detections, and screening grid.', icon: MapPin },
+                  { id: 'rover_monitor', label: 'Rover Guard', description: 'Open live rover camera and attitude monitoring.', icon: Compass },
+                ] as const
+              ).map((view) => (
+                <button
+                  key={view.id}
+                  type="button"
+                  aria-pressed={viewMode === view.id}
+                  onClick={() => onSelectViewMode(view.id)}
+                  className={`flex min-h-[76px] items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
+                    viewMode === view.id
+                      ? 'border-sky-400/55 bg-sky-500/15 text-sky-100'
+                      : 'border-slate-700/80 bg-[#172843] text-slate-200 hover:border-sky-400/45 hover:bg-slate-800/80'
+                  }`}
+                >
+                  <view.icon className="mt-0.5 h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-semibold">{view.label}</span>
+                    <span className="mt-1 block text-[11px] leading-relaxed text-slate-400">{view.description}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {hudTab === 'overview' && (
           <>
             <dl className="grid grid-cols-[112px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] lg:grid-cols-[96px_minmax(0,1fr)] gap-y-2 lg:gap-y-1.5 text-xs sm:text-sm lg:text-[11px] font-mono tabular-nums">
@@ -588,13 +634,6 @@ export function TacticalDrawer({
             </div>
 
             <input
-              ref={fileInputRef}
-              type="file"
-              accept=".png,.jpg,.jpeg,.tif,.tiff"
-              className="hidden"
-              onChange={(e) => onChangePendingFile(e.target.files?.[0] ?? null)}
-            />
-            <input
               ref={manifestInputRef}
               type="file"
               accept=".json"
@@ -604,7 +643,7 @@ export function TacticalDrawer({
 
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={onRequestUpload}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();

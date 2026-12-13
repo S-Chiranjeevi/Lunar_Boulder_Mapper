@@ -280,6 +280,8 @@ export function RoverMonitorPanel({
   const lastBeepAtRef = useRef<number>(0);
   const lastAlertLogAtRef = useRef<number>(0);
   const lastHandledCommandSeqRef = useRef<number>(0);
+  const lastYawHeadingRef = useRef<number | null>(null);
+  const yawRotationRef = useRef(0);
 
   const [monitoring, setMonitoring] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -298,13 +300,15 @@ export function RoverMonitorPanel({
     yawDeg: 0,
     hasRealGyro: false,
   });
-  const [zeroOffset, setZeroOffset] = useState<{ pitch: number; roll: number }>({
+  const [zeroOffset, setZeroOffset] = useState<{ pitch: number; roll: number; yaw: number }>({
     pitch: 0,
     roll: 0,
+    yaw: 0,
   });
   const [simMode, setSimMode] = useState(false);
   const [simPitch, setSimPitch] = useState(0);
   const [simRoll, setSimRoll] = useState(0);
+  const [simYaw, setSimYaw] = useState(0);
 
   const [potholeResult, setPotholeResult] = useState<PotholeDetectionResult>({
     score: 0,
@@ -345,6 +349,10 @@ export function RoverMonitorPanel({
     () => normalizeAngle180(simMode ? simRoll : rawTelemetry.rollDeg - zeroOffset.roll),
     [simMode, simRoll, rawTelemetry.rollDeg, zeroOffset.roll],
   );
+  const localYawRotation = useMemo(
+    () => (simMode ? simYaw : rawTelemetry.yawDeg - zeroOffset.yaw),
+    [simMode, simYaw, rawTelemetry.yawDeg, zeroOffset.yaw],
+  );
   const localTotalTilt = useMemo(
     () => Math.hypot(localPitch, localRoll),
     [localPitch, localRoll],
@@ -355,7 +363,7 @@ export function RoverMonitorPanel({
   const displayRoll =
     role === 'laptop_monitor' ? (remoteSession?.roll_deg ?? 0) : localRoll;
   const displayYaw =
-    role === 'laptop_monitor' ? (remoteSession?.yaw_deg ?? 0) : rawTelemetry.yawDeg;
+    role === 'laptop_monitor' ? (remoteSession?.yaw_deg ?? 0) : localYawRotation;
   const totalTiltDeg =
     role === 'laptop_monitor' ? (remoteSession?.total_tilt_deg ?? 0) : localTotalTilt;
   const displayPotholeScore =
@@ -591,13 +599,24 @@ export function RoverMonitorPanel({
     if (role !== 'mobile_rover' || !monitoring) return;
 
     const handleOrientation = (event: DeviceOrientationEvent) => {
-      if (event.beta === null && event.gamma === null) return;
-      setRawTelemetry({
-        pitchDeg: event.beta ?? 0,
-        rollDeg: event.gamma ?? 0,
-        yawDeg: event.alpha ?? 0,
+      if (event.alpha === null && event.beta === null && event.gamma === null) return;
+
+      if (event.alpha !== null) {
+        const heading = ((event.alpha % 360) + 360) % 360;
+        const previousHeading = lastYawHeadingRef.current;
+        if (previousHeading !== null) {
+          // Unwrap the 0°/360° boundary so a complete turn reads as 360°, not 0°.
+          yawRotationRef.current += normalizeAngle180(heading - previousHeading);
+        }
+        lastYawHeadingRef.current = heading;
+      }
+
+      setRawTelemetry((prev) => ({
+        pitchDeg: event.beta ?? prev.pitchDeg,
+        rollDeg: event.gamma ?? prev.rollDeg,
+        yawDeg: yawRotationRef.current,
         hasRealGyro: true,
-      });
+      }));
     };
 
     const handleMotion = (event: DeviceMotionEvent) => {
@@ -920,9 +939,14 @@ export function RoverMonitorPanel({
   }
 
   function handleZeroGyro() {
-    setZeroOffset({ pitch: rawTelemetry.pitchDeg, roll: rawTelemetry.rollDeg });
+    setZeroOffset({
+      pitch: rawTelemetry.pitchDeg,
+      roll: rawTelemetry.rollDeg,
+      yaw: rawTelemetry.yawDeg,
+    });
     setSimPitch(0);
     setSimRoll(0);
+    setSimYaw(0);
   }
 
   function handleCopyMobileLink() {
@@ -1383,7 +1407,7 @@ export function RoverMonitorPanel({
               </div>
 
               {/* Numeric Pitch / Roll / Limit Readouts */}
-              <div className="grid grid-cols-3 gap-2 font-mono text-center">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-center">
                 <div className="ms-well p-2">
                   <div className="text-[10px] text-slate-400">PITCH</div>
                   <div className="text-sm font-bold text-slate-100 tabular-nums mt-0.5">
@@ -1394,6 +1418,12 @@ export function RoverMonitorPanel({
                   <div className="text-[10px] text-slate-400">ROLL</div>
                   <div className="text-sm font-bold text-slate-100 tabular-nums mt-0.5">
                     {displayRoll.toFixed(1)}°
+                  </div>
+                </div>
+                <div className="ms-well p-2">
+                  <div className="text-[10px] text-slate-400">YAW ROTATION</div>
+                  <div className="text-sm font-bold text-sky-200 tabular-nums mt-0.5">
+                    {displayYaw > 0 ? '+' : ''}{displayYaw.toFixed(1)}°
                   </div>
                 </div>
                 <div className="ms-well p-2">
@@ -1439,7 +1469,7 @@ export function RoverMonitorPanel({
 
               {role === 'mobile_rover' && simMode && (
                 <div className="ms-well p-2.5 flex flex-col gap-2 text-[11px] font-mono text-sky-200 border border-sky-500/30">
-                  <div className="text-[10px] text-sky-400">TILT SIMULATOR</div>
+                  <div className="text-[10px] text-sky-400">ATTITUDE SIMULATOR</div>
                   <label className="flex items-center justify-between gap-2">
                     <span>Pitch ({simPitch}°)</span>
                     <input
@@ -1462,6 +1492,17 @@ export function RoverMonitorPanel({
                       className="w-36 accent-sky-400"
                     />
                   </label>
+                  <label className="flex items-center justify-between gap-2">
+                    <span>Yaw / turn ({simYaw}°)</span>
+                    <input
+                      type="range"
+                      min={-720}
+                      max={720}
+                      value={simYaw}
+                      onChange={(e) => setSimYaw(Number(e.target.value))}
+                      className="w-36 accent-sky-400"
+                    />
+                  </label>
                 </div>
               )}
 
@@ -1478,7 +1519,10 @@ export function RoverMonitorPanel({
                         ? 'Live Device Gyroscope'
                         : 'Waiting for motion events'}
                 </span>
-                <span>Heading {displayYaw.toFixed(0)}°</span>
+                <span>
+                  {displayYaw > 0 ? 'Right' : displayYaw < 0 ? 'Left' : 'Centered'} ·{' '}
+                  {Math.floor(Math.abs(displayYaw) / 360)} full 360° turns
+                </span>
               </div>
             </div>
 

@@ -5,15 +5,9 @@ import {
   Compass,
   Cpu,
   Globe,
-  Infinity as InfinityIcon,
-  Layers,
-  Menu,
-  Mountain,
-  Radar,
   ShieldCheck,
   Sliders,
   Sparkles,
-  Upload,
   X,
 } from 'lucide-react';
 import { HeroMoonBackdrop } from '../../features/map/HeroMoonBackdrop';
@@ -48,61 +42,29 @@ export function CoverHeroPage({
   onOpenRover,
   onOpenApiModal,
 }: CoverHeroPageProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [screeningOpen, setScreeningOpen] = useState(false);
   const [discoverOpen, setDiscoverOpen] = useState(false);
-
-  const screeningActions = [
-    {
-      label: 'Upload NAC Raster',
-      hint: 'Ingest imagery & auto-manifest',
-      icon: Upload,
-      action: onOpenInput,
-    },
-    {
-      label: 'Joint ML + Gemini Consensus',
-      hint: 'Mutual safety veto & landing zones',
-      icon: Sparkles,
-      action: onOpenGemini,
-    },
-    {
-      label: 'Live Risk Thresholds',
-      hint: 'Adjust boulder size & confidence sliders',
-      icon: Sliders,
-      action: onOpenThresholds,
-    },
-    {
-      label: '3D Surface Relief',
-      hint: 'Interactive elevation terrain mesh',
-      icon: Mountain,
-      action: onOpenSurface,
-    },
-  ];
+  const [modulesOpen, setModulesOpen] = useState(false);
 
   return (
-    <div className="relative w-full min-h-[100dvh] lg:h-[100dvh] overflow-x-hidden overflow-y-auto lg:overflow-hidden bg-[#04070d]">
-      {/* Reaching Hand Backdrop Video */}
+    <main id="cover-hero" className="relative min-h-[100dvh] w-full overflow-hidden bg-[#03060c] text-white">
       <video
         autoPlay
         muted
         loop
         playsInline
         src={BG_VIDEO}
-        className="absolute inset-0 w-full h-full object-cover brightness-95 contrast-110 saturate-[0.6]"
-      />
-      <div
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#03060c] via-[#071122]/35 to-[#03060c]/65"
+        className="absolute inset-0 h-full w-full object-cover brightness-90 contrast-110 saturate-[0.75]"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-[#03060c]/95 via-[#03060c]/70 to-transparent lg:hidden"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#03060c]/95 via-[#03060c]/65 to-[#03060c]/10"
         aria-hidden="true"
       />
-
-      {/* Realistic 3D Moon Floating Above Hand */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#03060c]/80 via-transparent to-[#03060c]/30"
+        aria-hidden="true"
+      />
       <HeroMoonBackdrop />
-
-      {/* Synced Foreground Hand Rim Highlight Layer */}
       <div
         className="pointer-events-none absolute inset-0 z-[15] mix-blend-lighten"
         style={{
@@ -119,401 +81,236 @@ export function CoverHeroPage({
           loop
           playsInline
           src={BG_VIDEO}
-          className="w-full h-full object-cover brightness-105 contrast-125 saturate-[0.72]"
+          className="h-full w-full object-cover brightness-105 contrast-125 saturate-[0.8]"
         />
       </div>
 
-      {/* Navbar */}
-      <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-8 lg:px-12 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 sm:py-5">
-        {/* Logo (Left) */}
-        <div className="flex items-center gap-3.5 lg:gap-3 text-white font-extrabold lg:font-bold text-[2.65rem] sm:text-5xl lg:text-lg tracking-tight min-w-0 drop-shadow-[0_2px_16px_rgba(0,0,0,0.6)] lg:drop-shadow-none">
-          <span className="w-16 h-16 lg:w-9 lg:h-9 rounded-2xl lg:rounded-xl bg-sky-500/20 lg:bg-sky-500/15 border border-sky-400/50 lg:border-sky-400/35 flex items-center justify-center shrink-0 shadow-lg lg:shadow-none">
-            <InfinityIcon strokeWidth={2.4} className="w-9 h-9 lg:w-5 lg:h-5 text-sky-300" />
-          </span>
-          <span className="truncate">MoonSafe</span>
-        </div>
+      <header className="absolute inset-x-0 top-0 z-30 h-[70px] border-b border-white/10 bg-[#080b11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-[1800px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-12">
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="flex shrink-0 items-center gap-3 text-left"
+            aria-label="MoonSafe home"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-400/45 bg-blue-500/15 text-blue-400">
+              <Globe className="h-5 w-5" />
+            </span>
+            <span className="font-mono text-sm font-bold tracking-[0.16em] text-white sm:text-base">
+              MOONSAFE <span className="px-1 text-slate-500">//</span>{' '}
+              <span className="text-blue-400">LRO NAC</span>
+            </span>
+          </button>
 
-        {/* Center Liquid Glass Nav Pill */}
-        <nav
-          aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-1 relative"
-        >
-          <div className="liquid-glass flex items-center gap-1 rounded-2xl px-2 py-1.5">
+          <nav aria-label="Cover navigation" className="hidden items-center gap-7 lg:flex">
             <button
               type="button"
-              onClick={() => {
-                setScreeningOpen(false);
-                setDiscoverOpen(false);
-              }}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13.5px] font-medium transition-colors cursor-pointer ${
-                !discoverOpen && !screeningOpen
-                  ? 'bg-white/15 text-white'
-                  : 'text-white/75 hover:text-white'
-              }`}
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="text-sm font-semibold text-white transition hover:text-blue-300"
             >
-              <span>Home</span>
+              Explore
             </button>
-
-            <button
-              type="button"
-              onClick={() => setScreeningOpen((v) => !v)}
-              className={`flex items-center gap-1 px-3.5 py-2 rounded-xl text-[13.5px] font-medium transition-colors cursor-pointer ${
-                screeningOpen ? 'bg-white/15 text-white' : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <span>Screening</span>
-              <ChevronDown
-                size={15}
-                className={`mt-px transition-transform ${screeningOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setScreeningOpen(false);
-                onOpenOrbit();
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13.5px] font-medium text-white/75 hover:text-white transition-colors cursor-pointer"
-            >
-              <span>3D Orbit</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setScreeningOpen(false);
-                onOpenMap();
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13.5px] font-medium text-white/75 hover:text-white transition-colors cursor-pointer"
-            >
-              <span>Hazard Map</span>
-            </button>
-          </div>
-
-          {/* Screening Dropdown Menu */}
-          {screeningOpen && (
-            <div className="absolute top-[56px] left-12 w-72 liquid-glass bg-[#060d1b]/92 rounded-2xl p-2 flex flex-col gap-1 shadow-2xl">
-              {screeningActions.map(({ label, hint, icon: Icon, action }) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => {
-                    setScreeningOpen(false);
-                    action();
-                  }}
-                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-white/10 transition-colors flex items-start gap-2.5 cursor-pointer"
-                >
-                  <Icon size={17} className="text-sky-300 mt-0.5 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">{label}</div>
-                    <div className="text-[11px] text-slate-400">{hint}</div>
-                  </div>
-                </button>
-              ))}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={modulesOpen}
+                onClick={() => setModulesOpen((open) => !open)}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 transition hover:text-white"
+              >
+                Modules <ChevronDown className={`h-4 w-4 transition-transform ${modulesOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {modulesOpen && (
+                <div className="absolute left-1/2 top-10 w-64 -translate-x-1/2 rounded-xl border border-white/15 bg-[#08101e]/95 p-2 shadow-2xl backdrop-blur-xl">
+                  {[
+                    { label: 'Upload NAC raster', action: onOpenInput },
+                    { label: 'Threshold controls', action: onOpenThresholds },
+                    { label: 'Landing consensus', action: onOpenGemini },
+                    { label: '3D surface relief', action: onOpenSurface },
+                  ].map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => {
+                        setModulesOpen(false);
+                        item.action();
+                      }}
+                      className="block w-full rounded-lg px-3 py-2.5 text-left text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </nav>
-
-        {/* CTAs (Right) */}
-        <div className="hidden lg:flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onOpenApiModal}
-            className="liquid-glass text-white text-[13.5px] font-medium px-4 py-2.5 rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
-          >
-            {apiConnected ? 'API • Live' : 'API Setup'}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenInput}
-            className="bg-white text-slate-950 text-[13.5px] font-semibold px-4 py-2.5 rounded-xl hover:bg-white/90 transition-colors cursor-pointer inline-flex items-center gap-2"
-          >
-            <span>Open Mapper</span>
-            <ArrowRight size={16} />
-          </button>
-        </div>
-
-        {/* Mobile Menu Toggle */}
-        <button
-          type="button"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-label="Toggle navigation menu"
-          className="lg:hidden liquid-glass text-white p-4 rounded-2xl cursor-pointer shrink-0 border border-white/25"
-        >
-          {menuOpen ? <X className="w-8 h-8" /> : <Menu className="w-8 h-8" />}
-        </button>
-      </header>
-
-      {/* Mobile Menu Drawer */}
-      {menuOpen && (
-        <div className="absolute top-[calc(5.5rem+env(safe-area-inset-top))] left-4 right-4 z-30 lg:hidden liquid-glass bg-[#060d1b]/95 rounded-2xl p-5 flex flex-col gap-2 max-h-[calc(100dvh-7rem)] overflow-y-auto shadow-2xl">
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onOpenInput();
-            }}
-            className="flex items-center justify-between w-full px-4 py-4 rounded-xl text-lg font-medium text-white/95 hover:bg-white/10 cursor-pointer"
-          >
-            <span>Upload NAC Raster</span>
-            <Upload className="w-6 h-6 text-sky-300" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onOpenGemini();
-            }}
-            className="flex items-center justify-between w-full px-4 py-4 rounded-xl text-lg font-medium text-white/95 hover:bg-white/10 cursor-pointer"
-          >
-            <span>Joint ML + Gemini Consensus</span>
-            <Sparkles className="w-6 h-6 text-sky-300" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onOpenOrbit();
-            }}
-            className="flex items-center justify-between w-full px-4 py-4 rounded-xl text-lg font-medium text-white/95 hover:bg-white/10 cursor-pointer"
-          >
-            <span>3D Orbit</span>
-            <Globe className="w-6 h-6 text-sky-300" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onOpenMap();
-            }}
-            className="flex items-center justify-between w-full px-4 py-4 rounded-xl text-lg font-medium text-white/95 hover:bg-white/10 cursor-pointer"
-          >
-            <span>Hazard Map</span>
-            <Layers className="w-6 h-6 text-sky-300" />
-          </button>
-          <div className="flex gap-2.5 mt-2 pt-3 border-t border-white/10">
             <button
               type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenApiModal();
-              }}
-              className="flex-1 liquid-glass text-white text-base font-medium px-4 py-3.5 rounded-full hover:bg-white/5 transition-colors cursor-pointer"
+              onClick={onOpenOrbit}
+              className="text-sm font-semibold text-slate-300 transition hover:text-white"
             >
-              {apiConnected ? 'API • Live' : 'API Setup'}
+              3D Orbit
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenInput();
-              }}
-              className="flex-1 bg-white text-black text-base font-semibold px-4 py-3.5 rounded-full hover:bg-white/90 transition-colors cursor-pointer"
-            >
-              Upload &amp; Scan
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Hero Frontline (Left-oriented on desktop like previous, 3/4 viewport on mobile) */}
-      <section className="absolute inset-x-0 lg:left-0 lg:right-auto top-[68%] sm:top-[67%] lg:top-1/2 -translate-y-1/2 lg:-translate-y-[54%] z-20 flex flex-col items-center lg:items-start text-center lg:text-left px-5 sm:px-10 lg:px-12 lg:max-w-xl pointer-events-none">
-        <div className="max-w-3xl lg:max-w-xl w-full flex flex-col items-center lg:items-start pointer-events-auto">
-          <div className="inline-flex items-center gap-2.5 lg:gap-2 px-4 py-2.5 lg:px-3 lg:py-1.5 rounded-full bg-[#070d19]/75 lg:bg-sky-500/15 backdrop-blur-md border border-sky-400/40 lg:border-sky-400/30 text-sky-200 text-base sm:text-lg lg:text-xs font-medium mb-4">
-            <Radar className="w-5 h-5 lg:w-3.5 lg:h-3.5 text-sky-400 shrink-0" />
-            <span>LRO NAC · Joint ML + Gemini Screening</span>
-          </div>
-
-          <h1 className="text-white text-[2.85rem] sm:text-6xl lg:text-[3.35rem] font-bold leading-[1.06] lg:leading-[1.07] tracking-[-0.03em] mb-4 drop-shadow-[0_4px_24px_rgba(0,0,0,0.75)] lg:drop-shadow-none break-words">
-            Mapping Safe{' '}
-            <span className="text-sky-400">Lunar Touchdowns.</span>
-          </h1>
-
-          <p className="text-slate-100/95 lg:text-slate-200/90 text-lg sm:text-xl lg:text-[15.5px] leading-relaxed mb-6 max-w-2xl lg:max-w-md drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)] lg:drop-shadow-none break-words">
-            MoonSafe fuses YOLOv8n boulder detections with Gemini Vision terrain inspection into a
-            unified hazard map built to flag landing risks before touchdown.
-          </p>
-
-          <div className="w-full sm:w-auto flex flex-col sm:flex-row lg:flex lg:flex-wrap items-stretch sm:items-center justify-center lg:justify-start gap-3">
             <button
               type="button"
               onClick={onOpenMap}
-              className="bg-white text-slate-950 text-lg sm:text-xl lg:text-[15px] font-semibold px-8 py-4 lg:px-6 lg:py-3 rounded-2xl lg:rounded-xl hover:bg-white/90 transition-colors cursor-pointer inline-flex items-center justify-center gap-2.5 lg:gap-2 shadow-xl lg:shadow-none"
+              className="text-sm font-semibold text-slate-300 transition hover:text-white"
             >
-              <span>Open Hazard Mapper</span>
-              <ArrowRight className="w-6 h-6 lg:w-[17px] lg:h-[17px]" />
+              Hazard Map
             </button>
-            <div className="grid grid-cols-2 sm:flex items-center gap-3">
-              {onOpenRover && (
-                <button
-                  type="button"
-                  onClick={onOpenRover}
-                  className="liquid-glass bg-[#070d19]/65 lg:bg-transparent text-sky-200 border border-sky-400/45 lg:border-sky-400/40 text-lg sm:text-xl lg:text-sm font-medium px-5 sm:px-7 lg:px-5 py-4 lg:py-3 rounded-2xl lg:rounded-xl hover:bg-sky-500/20 lg:hover:bg-sky-500/15 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
-                >
-                  <Compass className="w-6 h-6 lg:w-[18px] lg:h-[18px] text-sky-300 shrink-0" />
-                  <span className="truncate">Rover Guard</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setDiscoverOpen(true)}
-                className="liquid-glass bg-[#070d19]/65 lg:bg-transparent text-white text-lg sm:text-xl lg:text-sm font-medium px-5 sm:px-7 lg:px-5 py-4 lg:py-3 rounded-2xl lg:rounded-xl hover:bg-white/15 lg:hover:bg-white/10 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
-              >
-                <Sparkles className="w-6 h-6 lg:w-4 lg:h-4 text-sky-300 shrink-0" />
-                <span>How It Works</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => setDiscoverOpen(true)}
+              className="text-sm font-semibold text-slate-300 transition hover:text-white"
+            >
+              Architecture
+            </button>
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenApiModal}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-[#111722] px-3 py-2 font-mono text-[10px] text-slate-200 transition hover:border-sky-400/50 sm:text-xs"
+            >
+              <span className={`h-2 w-2 rounded-full ${apiConnected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+              API {apiConnected ? 'LIVE' : 'SETUP'}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenMap}
+              className="hidden items-center gap-2 rounded-lg bg-[#2786f8] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4097ff] sm:inline-flex"
+            >
+              Open Mapper <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section className="absolute inset-x-0 top-[17%] z-20 px-6 pb-8 sm:top-[18%] sm:px-10 lg:left-[4.2%] lg:right-auto lg:top-[23%] lg:w-[min(660px,58vw)] lg:px-0 xl:left-[4.2%]">
+        <div className="flex flex-col items-start text-left">
+          <div className="mb-6 inline-flex items-center gap-2.5 rounded-full border border-sky-500/40 bg-black/35 px-4 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-300 backdrop-blur-sm sm:text-xs">
+            <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.8)]" />
+            NASA LRO NAC // Planetary Surface Autonomy
+          </div>
+
+          <h1 className="max-w-[620px] text-[3.3rem] font-bold leading-[0.98] tracking-[-0.045em] text-white drop-shadow-[0_3px_24px_rgba(0,0,0,0.6)] sm:text-7xl lg:text-[4.7rem]">
+            Lunar Hazard
+            <br />
+            Screening
+          </h1>
+
+          <p className="mt-5 max-w-[620px] text-base leading-relaxed text-slate-200 sm:text-xl lg:text-[21px]">
+            Autonomous LRO NAC boulder detection, slope thresholds, and safe landing zone mapping.
+          </p>
+
+          <div className="mt-8 grid w-full max-w-[580px] grid-cols-3 gap-3 sm:mt-10 sm:gap-8">
+            <div>
+              <div className="font-mono text-3xl font-semibold tracking-tight text-[#328cff] sm:text-5xl">0.50</div>
+              <div className="mt-1 text-[10px] font-semibold leading-tight text-white sm:text-sm">m/px NAC GSD</div>
+            </div>
+            <div>
+              <div className="font-mono text-3xl font-semibold tracking-tight text-[#328cff] sm:text-5xl">512</div>
+              <div className="mt-1 text-[10px] font-semibold leading-tight text-white sm:text-sm">px Sliced YOLO</div>
+            </div>
+            <div>
+              <div className="font-mono text-3xl font-semibold tracking-tight text-[#328cff] sm:text-5xl">&lt;50%</div>
+              <div className="mt-1 text-[10px] font-semibold leading-tight text-white sm:text-sm">Auto-Divert Failsafe</div>
             </div>
           </div>
 
-          <p className="text-sm lg:text-[11px] text-slate-300/90 lg:text-slate-400/85 mt-4 lg:mt-3.5 drop-shadow lg:drop-shadow-none">
+          <div className="mt-8 flex w-full max-w-[620px] flex-col gap-3 sm:mt-10 sm:flex-row sm:items-center">
+            <button
+              type="button"
+              onClick={onOpenMap}
+              className="inline-flex min-h-14 flex-1 items-center justify-center gap-3 rounded-xl bg-[#2786f8] px-6 py-3 text-base font-semibold text-white shadow-[0_12px_38px_rgba(39,134,248,0.24)] transition hover:bg-[#4097ff] sm:min-h-16 sm:text-lg"
+            >
+              <span>Open Hazard Mapper</span>
+              <ArrowRight className="h-5 w-5" />
+            </button>
+            {onOpenRover && (
+              <button
+                type="button"
+                onClick={onOpenRover}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-black/35 px-5 py-3 text-sm font-semibold text-slate-100 backdrop-blur-sm transition hover:border-sky-300/50 hover:bg-white/10 sm:min-h-14"
+              >
+                <Compass className="h-4 w-4 text-sky-400" />
+                <span>Rover Guard</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDiscoverOpen(true)}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/25 px-5 py-3 text-sm font-semibold text-slate-200 backdrop-blur-sm transition hover:border-white/35 hover:bg-white/10 sm:min-h-14"
+            >
+              <Sparkles className="h-4 w-4 text-sky-400" />
+              <span>How It Works</span>
+            </button>
+          </div>
+
+          <p className="mt-6 max-w-xl font-mono text-[10px] leading-relaxed text-slate-400 sm:text-xs">
             Research prototype hazard screening system — not flight-certified landing guidance.
           </p>
         </div>
       </section>
 
-      {/* Bottom 4-Card Feature Strip (Desktop, inspired by BeatAhead) */}
-      <div className="hidden lg:grid grid-cols-4 gap-4 absolute bottom-6 left-12 right-12 z-20 pt-4 border-t border-white/10">
-        <button
-          type="button"
-          onClick={onOpenInput}
-          className="text-left flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center shrink-0">
-            <Cpu size={19} className="text-sky-300" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-white truncate">YOLOv8n + RiskGrid</div>
-            <div className="text-[11.5px] text-slate-400 truncate">Tiled boulder &amp; density scoring</div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenGemini}
-          className="text-left flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center shrink-0">
-            <Sparkles size={19} className="text-sky-300" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-white truncate">Gemini Vision AI</div>
-            <div className="text-[11.5px] text-slate-400 truncate">Crater, slope &amp; shadow check</div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setDiscoverOpen(true)}
-          className="text-left flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-emerald-500/12 border border-emerald-400/25 flex items-center justify-center shrink-0">
-            <ShieldCheck size={19} className="text-emerald-300" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-white truncate">Mutual Safety Veto</div>
-            <div className="text-[11.5px] text-slate-400 truncate">Both models gate safe zones</div>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenThresholds}
-          className="text-left flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.05] transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center shrink-0">
-            <Sliders size={19} className="text-sky-300" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-white truncate">Vehicle Thresholds</div>
-            <div className="text-[11.5px] text-slate-400 truncate">Lander, rover &amp; AI advisor</div>
-          </div>
-        </button>
-      </div>
-
-      {/* Discover How: Interactive Dual-AI Architecture Modal */}
       {discoverOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => setDiscoverOpen(false)}
         >
           <div
-            className="liquid-glass bg-[#060c18]/92 rounded-2xl w-full max-w-2xl p-6 flex flex-col gap-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl rounded-2xl border border-white/15 bg-[#08101e]/95 p-5 shadow-2xl sm:p-7"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-sky-300">
-                  Dual-AI Architecture // MoonSafe
-                </p>
-                <h2 className="text-xl font-medium text-white mt-1">
-                  How CV Detection + Gemini Consensus Work Together
-                </h2>
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-sky-300">MoonSafe · Screening workflow</p>
+                <h2 className="mt-1 text-xl font-semibold text-white sm:text-2xl">Lunar terrain screening</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setDiscoverOpen(false)}
-                className="liquid-glass p-2 rounded-full text-slate-300 hover:text-white cursor-pointer"
-                aria-label="Close"
+                aria-label="Close how it works"
+                className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
               >
-                <X size={16} />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-sky-300 font-mono text-[11px]">
-                  <Cpu size={14} />
-                  <span>01 · YOLOv8n + WBF</span>
-                </div>
-                <p className="text-slate-300 leading-relaxed">
-                  Tiled lunar boulder detector scans LRO NAC imagery and converts pixel boxes into
-                  meter-scale hazard footprints and RiskGrid cells.
-                </p>
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
+                <Cpu className="h-5 w-5 text-sky-300" />
+                <h3 className="mt-3 text-sm font-semibold text-white">Detect boulders</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">YOLO screening and RiskGrid summarize visible terrain hazards.</p>
               </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-sky-300 font-mono text-[11px]">
-                  <Sparkles size={14} />
-                  <span>02 · Gemini Vision</span>
-                </div>
-                <p className="text-slate-300 leading-relaxed">
-                  Inspects zoomed terrain patches of top boulder-free candidates to spot crater
-                  rims, scarps, and deep shadows invisible to box detectors.
-                </p>
+              <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
+                <Sliders className="h-5 w-5 text-sky-300" />
+                <h3 className="mt-3 text-sm font-semibold text-white">Review thresholds</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">Adjust the screening profile and inspect mapped hazard layers.</p>
               </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-emerald-300 font-mono text-[11px]">
-                  <ShieldCheck size={14} />
-                  <span>03 · Mutual Veto</span>
-                </div>
-                <p className="text-slate-300 leading-relaxed">
-                  Fuses weighted ML + Gemini scores while giving both models hard veto power so
-                  neither craters nor boulder fields slip through.
-                </p>
+              <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
+                <ShieldCheck className="h-5 w-5 text-emerald-300" />
+                <h3 className="mt-3 text-sm font-semibold text-white">Review candidates</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">Optional Gemini advice can assess terrain context when configured.</p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 text-xs">
-              <div className="font-mono text-[11px] text-slate-400 flex flex-wrap gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+              <div className="flex flex-wrap gap-3 font-mono text-[11px] text-slate-400">
                 <span>Scenes loaded: {sceneCount}</span>
-                <span>·</span>
                 <span className={geminiConfigured ? 'text-emerald-300' : 'text-amber-300'}>
-                  Gemini: {geminiConfigured ? 'Ready (.env)' : 'Configure key'}
+                  Gemini: {geminiConfigured ? 'Ready' : 'Not configured'}
                 </span>
               </div>
-
-              <div className="flex flex-wrap gap-2">
+              <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setDiscoverOpen(false);
                     onOpenInput();
                   }}
-                  className="liquid-glass text-white px-4 py-2 rounded-full text-xs font-medium hover:bg-white/10 transition-colors cursor-pointer"
+                  className="rounded-lg border border-white/20 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/10"
                 >
-                  Upload Image
+                  Upload a scene
                 </button>
                 <button
                   type="button"
@@ -521,16 +318,16 @@ export function CoverHeroPage({
                     setDiscoverOpen(false);
                     onOpenGemini();
                   }}
-                  className="bg-white text-black px-4 py-2 rounded-full text-xs font-medium hover:bg-white/90 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-400"
                 >
-                  <span>Open Landing Consensus</span>
-                  <ArrowRight size={13} />
+                  <span>Open landing consensus</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
