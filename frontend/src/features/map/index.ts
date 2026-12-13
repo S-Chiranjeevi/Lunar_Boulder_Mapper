@@ -1,4 +1,12 @@
 export { AnalysisMapViewer, type AnalysisMapViewerProps } from './AnalysisMapViewer';
+export {
+  evaluateAutonomousFailsafe,
+  type AutonomousActionType,
+  type AutonomousFailsafeEvaluation,
+  type AutonomousFailsafeInput,
+  type AutonomousFailsafeStateLabel,
+  type AutonomousReasonCode,
+} from './autonomousFailsafe';
 export { InspectionPanel } from './InspectionPanel';
 export { LayerControls } from './LayerControls';
 export { LeafletMapCanvas } from './LeafletMapCanvas';
@@ -10,8 +18,10 @@ export { ThresholdControlsPanel } from './ThresholdControlsPanel';
 export { TerrainCrossSectionPanel } from './TerrainCrossSectionPanel';
 export { fetchGeminiStatus, requestLandingAdvice, updateJobThresholds } from './api';
 export {
+  buildClientFallbackLandingAdvice,
   findSafeLandingZones,
   recommendLandingZones,
+  type ClientFallbackLandingAdviceInput,
   type LandingZoneRank,
   type RecommendedLandingZone,
   type SafeLandingZone,

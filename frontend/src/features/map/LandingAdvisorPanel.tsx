@@ -91,10 +91,10 @@ export function LandingAdvisorPanel({
           className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
             serverConfigured
               ? 'text-[#65b995] border-[#5bb58b]/35 bg-[#5bb58b]/10'
-              : 'text-[#e3b35c] border-[#dda84d]/35 bg-[#dda84d]/10'
+              : 'text-[#38bdf8] border-[#38bdf8]/35 bg-[#38bdf8]/10'
           }`}
         >
-          {serverConfigured ? 'Auto ready' : 'Server key missing'}
+          {serverConfigured ? 'Auto ready · Gemini' : 'Auto · RiskGrid fallback'}
         </span>
       </div>
 
@@ -164,14 +164,14 @@ export function LandingAdvisorPanel({
             ) : (
               <>
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{advice ? 'Re-run Consensus' : 'Find Safe Landing Zone'}</span>
+                <span>{advice ? 'Re-run Consensus' : 'Auto-Evaluate Landing AI'}</span>
               </>
             )}
           </button>
         </div>
       </form>
 
-      {error && (
+      {error && !advice && !/not\s*found|404|gemini_api_key/i.test(error) && (
         <div
           role="alert"
           className="rounded border border-[#dc685c]/40 bg-[#2a1513] p-2.5 text-[11px] text-[#f2b5ae] leading-relaxed flex items-start gap-2"
@@ -226,6 +226,26 @@ export function LandingAdvisorPanel({
                 <div className="text-[#65b995] font-semibold">{advice.joint_winner_id ?? '—'}</div>
               </div>
             </div>
+
+            {advice.engine_throttle_advisory &&
+              advice.autonomous_action &&
+              advice.autonomous_action !== 'NOMINAL' && (
+                <div
+                  className={`rounded border px-2 py-1.5 text-[10.5px] font-mono ${
+                    advice.autonomous_action === 'AUTO_THROTTLE_DOWN_HOVER_HOLD'
+                      ? 'bg-rose-950/90 border-[#d83933] text-rose-100'
+                      : 'bg-amber-950/80 border-amber-400/70 text-amber-100'
+                  }`}
+                >
+                  <div className="font-bold">{advice.engine_throttle_advisory}</div>
+                  {advice.auto_selected_safe_zone && (
+                    <div className="text-[#10b981] mt-0.5">
+                      Auto-Selected Safe Zone: {advice.auto_selected_safe_zone.candidate_id} (
+                      {advice.auto_selected_safe_zone.safe_pct?.toFixed(0) ?? '--'}% safe)
+                    </div>
+                  )}
+                </div>
+              )}
 
             {advice.scene_terrain_summary && (
               <p className="text-[11px] text-[#c8c4b8] leading-relaxed">
