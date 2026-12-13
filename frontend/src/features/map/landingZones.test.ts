@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ImageMetadata, RiskClass, RiskGrid } from '../../app/types/contracts';
-import { findSafeLandingZones, recommendLandingZones } from './landingZones.ts';
+import {
+  buildClientFallbackLandingAdvice,
+  findSafeLandingZones,
+  recommendLandingZones,
+} from './landingZones.ts';
 
 const META: ImageMetadata = {
   image_id: 'nac_lz_test',
@@ -150,4 +154,24 @@ test('recommendLandingZones ranks top 3 non-overlapping 3x3 safer pads by clearP
   assert.equal(zones[2].centerIx, 1);
   assert.equal(zones[2].centerIy, 9);
   assert.ok(zones[2].clearPct > 77 && zones[2].clearPct < 78);
+});
+
+test('buildClientFallbackLandingAdvice produces LZ-1..LZ-3 Joint advice from RiskGrid without backend', () => {
+  const grid = buildTestGrid();
+  const zones = recommendLandingZones(grid, META, 'image_px', null, []);
+  const advice = buildClientFallbackLandingAdvice({
+    imageMetadata: META,
+    detections: [],
+    riskGrid: grid,
+    recommendedZones: zones,
+    padDiameter: 25,
+    unit: 'm',
+  });
+
+  assert.equal(advice.joint_winner_id, 'LZ-1');
+  assert.equal(advice.consensus_status, 'joint_recommended');
+  assert.equal(advice.candidates.length, 3);
+  assert.equal(advice.candidates[0].candidate_id, 'LZ-1');
+  assert.equal(advice.candidates[0].final_verdict, 'joint_recommended');
+  assert.equal(advice.candidates[0].joint_score, 100);
 });

@@ -1,4 +1,11 @@
-import type { CoordinateFrame, ImageMetadata, RiskGrid } from '../../app/types/contracts';
+import type {
+  CoordinateFrame,
+  ImageMetadata,
+  LandingAdvice,
+  LandingCandidate,
+  RiskGrid,
+} from '../../app/types/contracts';
+import type { AutonomousFailsafeEvaluation } from './autonomousFailsafe.ts';
 import {
   applyAffine2D,
   clampLatLngToImageBounds,
@@ -8,6 +15,11 @@ import {
   riskCellToLeafletBounds,
   type LunarAffine2D,
 } from './coordinates.ts';
+import {
+  evaluateLandingFootprint,
+  findClearestCandidateCenter,
+  resolveFootprintRadiiPx,
+} from './missionTools.ts';
 import type { DetectionWithGeo, RiskCellWithBounds } from './types';
 
 export type LandingZoneRank = `LZ-${number}`;
@@ -442,4 +454,238 @@ export function recommendLandingZones(
       leafletBounds,
     };
   });
+}
+
+export interface ClientFallbackLandingAdviceInput {
+  jobId?: string;
+  imageMetadata: ImageMetadata;
+  detections: DetectionWithGeo[];
+  riskGrid: RiskGrid | null;
+  recommendedZones: RecommendedLandingZone[];
+  padDiameter: number;
+  unit: 'm' | 'px';
+  autonomousFailsafe?: AutonomousFailsafeEvaluation | null;
+  reasonLabel?: string;
+}
+
+/**
+ * Pure client-side RiskGrid fallback for Joint ML + Gemini Landing AI.
+ * Used for zero-latency auto-evaluation and whenever backend `/landing-advice`
+ * returns 404 or `GEMINI_API_KEY` is unavailable.
+ */
+export function buildClientFallbackLandingAdvice({
+  jobId,
+  imageMetadata,
+  detections,
+  riskGrid,
+  recommendedZones,
+  padDiameter,
+  unit,
+  autonomousFailsafe = null,
+  reasonLabel = 'RiskGrid 3×3 Fallback',
+}: ClientFallbackLandingAdviceInput): LandingAdvice {
+  const { rx, ry } = resolveFootprintRadiiPx(imageMetadata, padDiameter, unit);
+  const safeDiameter = Number.isFinite(padDiameter) && padDiameter > 0 ? padDiameter : 25;
+
+  const candidates: LandingCandidate[] =
+    recommendedZones.length > 0
+      ? recommendedZones.slice(0, 3).map((zone, idx) => {
+          const evalFoot = evaluateLandingFootprint(
+            zone.centerPx,
+            safeDiameter,
+            unit,
+            imageMetadata,
+            detections,
+            riskGrid,
+          );
+          const mlScore = Number(Math.max(0, Math.min(100, zone.safePct)).toFixed(1));
+          const mlVerdict: LandingCandidate['ml_verdict'] =
+            zone.unsafeCells > 0
+              ? 'unsafe'
+              : zone.uncertainCells > 0 && zone.safeCells === 0
+                ? 'uncertain'
+                : zone.cautionCells > 0 || zone.uncertainCells > 0 || evalFoot.bouldersInside.length > 0
+                  ? 'caution'
+                  : 'clear';
+          const mlVeto = mlVerdict === 'unsafe';
+          const finalVerdict: LandingCandidate['final_verdict'] = mlVeto
+            ? 'unsafe'
+            : zone.safePct >= 50
+              ? 'joint_recommended'
+              : 'conditional';
+          const gemVerdict: LandingCandidate['gemini_verdict'] =
+            finalVerdict === 'joint_recommended'
+              ? 'recommended'
+              : finalVerdict === 'unsafe'
+                ? 'veto'
+                : 'conditional';
+          const clearanceStr =
+            zone.nearestBoulderM !== null
+              ? `${zone.nearestBoulderM.toFixed(1)} m nearest boulder clearance`
+              : 'no nearby boulders detected';
+
+          return {
+            candidate_id: zone.rank,
+            joint_rank: idx + 1,
+            ml_rank: idx + 1,
+            center_px: zone.centerPx,
+            center_lunar_m: zone.centerLunarM,
+            radius_px_x: Number(rx.toFixed(2)),
+            radius_px_y: Number(ry.toFixed(2)),
+            boulders_inside: evalFoot.bouldersInside.length,
+            boulders_nearby_buffer: 0,
+            max_boulder_size_m: evalFoot.maxBoulderSizeM,
+            nearest_boulder_clearance_px:
+              zone.nearestBoulderM !== null && imageMetadata.gsd_x_m_per_px
+                ? Number((zone.nearestBoulderM / imageMetadata.gsd_x_m_per_px).toFixed(1))
+                : null,
+            cell_counts: {
+              safe: zone.safeCells,
+              caution: zone.cautionCells,
+              unsafe: zone.unsafeCells,
+              uncertain: zone.uncertainCells,
+            },
+            ml_verdict: mlVerdict,
+            ml_score: mlScore,
+            gemini_score: mlScore,
+            gemini_verdict: gemVerdict,
+            terrain_type: 'RiskGrid 3×3 screening window',
+            slope_shadow_risk: finalVerdict === 'joint_recommended' ? 'low' : finalVerdict === 'unsafe' ? 'high' : 'moderate',
+            crater_hazard: finalVerdict === 'joint_recommended' ? 'low' : finalVerdict === 'unsafe' ? 'high' : 'moderate',
+            surface_roughness: evalFoot.bouldersInside.length === 0 ? 'smooth' : evalFoot.bouldersInside.length <= 2 ? 'moderate' : 'rough',
+            visual_hazards:
+              zone.unsafeCells > 0
+                ? [`${zone.unsafeCells} unsafe RiskGrid cell(s)`]
+                : evalFoot.bouldersInside.length > 0
+                  ? [`${evalFoot.bouldersInside.length} boulder(s) inside pad`]
+                  : [],
+            gemini_reasoning: `Local RiskGrid evaluation: ${zone.safePct.toFixed(1)}% safe cells (${zone.safeCells}/${zone.totalCells}), ${clearanceStr}.`,
+            ml_veto: mlVeto,
+            gemini_veto: false,
+            vetoed_by: mlVeto ? 'ml' : null,
+            joint_score: mlScore,
+            final_verdict: finalVerdict,
+          };
+        })
+      : (() => {
+          const centerPx = findClearestCandidateCenter(
+            safeDiameter,
+            unit,
+            imageMetadata,
+            detections,
+            riskGrid,
+          );
+          const evalFoot = evaluateLandingFootprint(
+            centerPx,
+            safeDiameter,
+            unit,
+            imageMetadata,
+            detections,
+            riskGrid,
+          );
+          const total = Math.max(
+            1,
+            evalFoot.cellCounts.safe +
+              evalFoot.cellCounts.caution +
+              evalFoot.cellCounts.unsafe +
+              evalFoot.cellCounts.uncertain,
+          );
+          const safePct = Number(((evalFoot.cellCounts.safe / total) * 100).toFixed(1));
+          const mlVeto = evalFoot.worstClass === 'unsafe';
+          const finalVerdict: LandingCandidate['final_verdict'] = mlVeto
+            ? 'unsafe'
+            : safePct >= 50 && evalFoot.cellCounts.safe > 0
+              ? 'joint_recommended'
+              : 'conditional';
+          return [
+            {
+              candidate_id: 'LZ-1',
+              joint_rank: 1,
+              ml_rank: 1,
+              center_px: centerPx,
+              center_lunar_m: evalFoot.centerLunar,
+              radius_px_x: Number(rx.toFixed(2)),
+              radius_px_y: Number(ry.toFixed(2)),
+              boulders_inside: evalFoot.bouldersInside.length,
+              boulders_nearby_buffer: 0,
+              max_boulder_size_m: evalFoot.maxBoulderSizeM,
+              nearest_boulder_clearance_px: null,
+              cell_counts: evalFoot.cellCounts,
+              ml_verdict: mlVeto ? 'unsafe' : evalFoot.worstClass === 'uncertain' ? 'uncertain' : evalFoot.worstClass === 'caution' ? 'caution' : 'clear',
+              ml_score: safePct,
+              gemini_score: safePct,
+              gemini_verdict: finalVerdict === 'joint_recommended' ? 'recommended' : finalVerdict === 'unsafe' ? 'veto' : 'conditional',
+              terrain_type: 'RiskGrid local fallback',
+              slope_shadow_risk: mlVeto ? 'high' : 'low',
+              crater_hazard: mlVeto ? 'high' : 'low',
+              surface_roughness: evalFoot.bouldersInside.length === 0 ? 'smooth' : 'moderate',
+              visual_hazards: mlVeto ? ['Unsafe RiskGrid footprint'] : [],
+              gemini_reasoning: `Local RiskGrid fallback center with ${safePct.toFixed(1)}% safe cell coverage.`,
+              ml_veto: mlVeto,
+              gemini_veto: false,
+              vetoed_by: mlVeto ? 'ml' : null,
+              joint_score: safePct,
+              final_verdict: finalVerdict,
+            },
+          ];
+        })();
+
+  const winner = candidates[0] ?? null;
+  const consensusStatus: LandingAdvice['consensus_status'] =
+    !winner || winner.final_verdict === 'unsafe'
+      ? 'no_mutually_safe_zone'
+      : winner.final_verdict === 'joint_recommended'
+        ? 'joint_recommended'
+        : 'conditional_consensus';
+
+  const autoAction: LandingAdvice['autonomous_action'] =
+    autonomousFailsafe?.autonomousAction ??
+    (consensusStatus === 'no_mutually_safe_zone'
+      ? 'AUTO_THROTTLE_DOWN_HOVER_HOLD'
+      : autonomousFailsafe?.active
+        ? 'AUTO_DIVERT_AND_THROTTLE_DOWN'
+        : 'NOMINAL');
+
+  const autoSafeZone =
+    winner && winner.final_verdict !== 'unsafe' && winner.joint_score >= 50
+      ? {
+          candidate_id: winner.candidate_id,
+          center_px: winner.center_px,
+          center_lunar_m: winner.center_lunar_m,
+          safe_pct: winner.joint_score,
+          joint_score: winner.joint_score,
+          ml_score: winner.ml_score,
+          final_verdict: winner.final_verdict,
+        }
+      : null;
+
+  return {
+    job_id: jobId,
+    image_id: imageMetadata.image_id,
+    screening_only: true,
+    consensus_status: consensusStatus,
+    ml_weight: 1,
+    gemini_weight: 0,
+    gemini_model: reasonLabel,
+    pad_diameter: safeDiameter,
+    unit,
+    coordinate_frame: riskGrid?.coordinate_frame ?? imageMetadata.coordinate_frame,
+    ml_solo_winner_id: winner?.candidate_id ?? null,
+    gemini_solo_winner_id: winner?.candidate_id ?? null,
+    joint_winner_id: winner?.candidate_id ?? null,
+    decision_changed_by_gemini: false,
+    scene_terrain_summary: winner
+      ? `Automatic RiskGrid screening evaluated ${candidates.length} candidate pad(s). Top safe zone: ${winner.candidate_id} (${winner.joint_score.toFixed(1)}% clear, ${winner.boulders_inside} boulders inside).`
+      : 'Automatic RiskGrid screening completed with no clear candidate zones.',
+    autonomous_action: autoAction,
+    engine_throttle_advisory:
+      autonomousFailsafe?.throttleAdvisory ??
+      (consensusStatus === 'no_mutually_safe_zone'
+        ? 'CRITICAL: AUTO HOVER-HOLD & ENGINE THROTTLE DOWN — NO >=50% SAFE ZONE FOUND'
+        : undefined),
+    auto_selected_safe_zone: autoSafeZone,
+    candidates,
+    disclaimer:
+      'Local RiskGrid + boulder screening fallback active. Not mission-certified landing guidance.',
+  };
 }
