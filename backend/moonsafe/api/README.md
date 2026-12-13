@@ -65,4 +65,12 @@ and pluggable detector and risk-grid modules.
   while reducing tile passes (for a 1536px square raster, 16 tiles become 9).
   The service warms at the production model size before readiness and caches
   detections per image/model/options. The included sample measured under 1s on
-  this one-core local CPU; confirm the largest image on the deployed host too.
+  this one-core local CPU. This is a target, not a hard guarantee: latency
+  depends on image dimensions, cache state, and deployed host CPU speed. Measure
+  end-to-end latency on the largest supported raster before advertising an SLA;
+  lowering tile or input resolution can reduce small-boulder recall.
+- **Routine scans do not call Gemini**: `include_landing_advice` defaults to
+  `false`. The UI runs Gemini only when a user explicitly requests terrain
+  consensus; repeated identical reviews and vehicle recommendations use bounded
+  in-memory caches. Vision input dimensions and response-token caps are kept
+  small to reduce API usage.
