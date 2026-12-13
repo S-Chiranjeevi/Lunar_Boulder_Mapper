@@ -626,6 +626,30 @@ def warmup_model(weights_path: str | Path) -> bool:
     return True
 
 
+_ROBOFLOW_WEIGHTS_PATH = Path(__file__).resolve().parents[2] / "models" / "moonsafe-yolov8n-roboflow-crater-boulder.pt"
+
+
+def select_weights_for_image(image_metadata: Mapping[str, Any] | None) -> Path | None:
+    """Auto-select Model B for non-NAC / coarse-GSD imagery when available; otherwise use default Model A."""
+    if not image_metadata or not _ROBOFLOW_WEIGHTS_PATH.exists():
+        return None
+    sensor = str(
+        image_metadata.get("sensor")
+        or image_metadata.get("instrument")
+        or image_metadata.get("source")
+        or ""
+    ).strip().lower()
+    if sensor and "nac" not in sensor and "lro" not in sensor:
+        return _ROBOFLOW_WEIGHTS_PATH
+    gsd = image_metadata.get("gsd_m_per_px") or image_metadata.get("gsd_x_m_per_px")
+    try:
+        if gsd is not None and float(gsd) > 1.0:
+            return _ROBOFLOW_WEIGHTS_PATH
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
 def detect_boulders(
     image_path: str | Path,
     *,
@@ -637,6 +661,10 @@ def detect_boulders(
     opts = dict(options or {})
     if weights_path is not None:
         opts.setdefault("weights_path", weights_path)
+    elif "weights_path" not in opts:
+        auto_weights = select_weights_for_image(image_metadata)
+        if auto_weights is not None:
+            opts["weights_path"] = auto_weights
     if opts.get("confidence_threshold") is None:
         calibrated = resolve_calibrated_confidence_threshold(opts.get("weights_path"))
         opts["confidence_threshold"] = calibrated if calibrated is not None else 0.25
