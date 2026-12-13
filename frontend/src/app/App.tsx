@@ -587,12 +587,11 @@ export function App() {
   }, [activeJob?.job_id, activeJob?.status, pollJobOnce]);
 
   const selectedImage = images.find((i) => i.image_id === selectedImageId) ?? null;
-  const selectedImageHasNacId = !selectedImage || hasLrocNacProductId(selectedImage.source_image_id);
   const activeRegion =
     ORBITAL_SAMPLE_REGIONS.find((r) => r.id === activeRegionId) ?? ORBITAL_SAMPLE_REGIONS[0];
-  const activeGrid = selectedImageHasNacId ? overrideGrid ?? results?.risk_grid ?? null : null;
-  const activeAdvice = selectedImageHasNacId ? landingAdviceOverride ?? results?.landing_advice ?? null : null;
-  const detections = (selectedImageHasNacId ? results?.detections ?? [] : []) as DetectionWithGeo[];
+  const activeGrid = overrideGrid ?? results?.risk_grid ?? null;
+  const activeAdvice = landingAdviceOverride ?? results?.landing_advice ?? null;
+  const detections = (results?.detections ?? []) as DetectionWithGeo[];
 
   const filteredDetections = useMemo(
     () => detections.filter((d) => d.confidence >= layers.minDetectionConfidence),
