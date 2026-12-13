@@ -213,7 +213,7 @@ export function TacticalDrawer({
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="moonsafe-workbench-panel absolute inset-0 z-40 w-full min-h-0 m-0 pb-[env(safe-area-inset-bottom)] bg-[#111e35]/98 backdrop-blur-md border-0 rounded-none shadow-2xl flex flex-col overflow-hidden lg:inset-auto lg:top-3 lg:left-3 lg:right-auto lg:bottom-4 lg:w-[520px] lg:pb-0 lg:border lg:border-slate-700/75 lg:rounded-xl">
+    <aside className="moonsafe-workbench-panel absolute inset-0 z-40 w-full min-h-0 m-0 pb-[env(safe-area-inset-bottom)] bg-[#111e35]/98 backdrop-blur-md border-0 rounded-none shadow-2xl flex flex-col overflow-hidden lg:top-3 lg:left-3 lg:right-auto lg:bottom-4 lg:w-[clamp(420px,32vw,600px)] lg:pb-0 lg:border lg:border-slate-700/75 lg:rounded-xl">
       {/* Panel Header */}
       <div className="px-4 py-4 lg:px-3.5 lg:py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#0d1628]/70">
         <div className="flex items-center gap-3.5 lg:gap-2.5 min-w-0">

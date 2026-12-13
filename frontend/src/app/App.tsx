@@ -1324,7 +1324,7 @@ export function App() {
           {/* Background Canvas Layer */}
           <div
             className={`absolute inset-0 z-0 transition-all duration-200 ${
-              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[536px]' : ''
+              viewMode !== 'rover_monitor' && railVisible ? 'moonsafe-map-with-panel' : ''
             }`}
           >
           {viewMode === '3d_orbit' && (
@@ -1493,7 +1493,7 @@ export function App() {
         )}
       </main>
 
-        {/* Floating Right Tactical Drawer (in-flow below stage on mobile, floating right rail on lg+) */}
+        {/* Persistent left workbench on desktop; full-stage drawer on mobile. */}
         {railVisible && viewMode !== 'rover_monitor' && (
           <TacticalDrawer
             hudTab={hudTab}
