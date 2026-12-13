@@ -1,9 +1,7 @@
 import { useRef } from 'react';
 import {
   Activity,
-  AlertTriangle,
   Camera,
-  CheckCircle2,
   ChevronRight,
   Columns2,
   Download,
@@ -15,7 +13,6 @@ import {
   Play,
   RefreshCw,
   Search,
-  ShieldAlert,
   Sparkles,
   Upload,
   X,
@@ -26,7 +23,6 @@ import {
   LandingAdvisorPanel,
   LayerControls,
   ThresholdControlsPanel,
-  type AutonomousFailsafeEvaluation,
   type DetectionWithGeo,
   type LandingAdvisoryPayload,
   type MapLayerState,
@@ -57,6 +53,7 @@ interface TacticalDrawerProps {
   onChangeInspectorSubTab: (sub: InspectorSubTab) => void;
   onCollapse: () => void;
   onOpen2DMap: () => void;
+  onRequestUpload: () => void;
 
   sceneTitle: string;
   sceneProduct: string;
@@ -91,7 +88,6 @@ interface TacticalDrawerProps {
   recommendedZones: RecommendedLandingZone[];
   selectedLandingZoneId?: string | null;
   onLocateLandingZone: (zone: RecommendedLandingZone) => void;
-  autonomousFailsafe?: AutonomousFailsafeEvaluation | null;
 
   pendingFile: File | null;
   pendingManifest: File | null;
@@ -101,10 +97,8 @@ interface TacticalDrawerProps {
   showGsdOverride: boolean;
   onToggleGsdOverride: () => void;
   gsdInput: string;
-  localizationErrorPxInput: string;
   coverageInput: 'valid' | 'partial' | 'missing';
   onChangeGsdInput: (val: string) => void;
-  onChangeLocalizationErrorPxInput: (val: string) => void;
   onChangeCoverageInput: (cov: 'valid' | 'partial' | 'missing') => void;
   storedManifestSourceName: string;
   onResetManifestTemplate: () => void;
@@ -146,6 +140,7 @@ export function TacticalDrawer({
   onChangeInspectorSubTab,
   onCollapse,
   onOpen2DMap,
+  onRequestUpload,
   sceneTitle,
   sceneProduct,
   gsdDisplay,
@@ -177,7 +172,6 @@ export function TacticalDrawer({
   recommendedZones,
   selectedLandingZoneId = null,
   onLocateLandingZone,
-  autonomousFailsafe = null,
   pendingFile,
   pendingManifest,
   onChangePendingFile,
@@ -186,10 +180,8 @@ export function TacticalDrawer({
   showGsdOverride,
   onToggleGsdOverride,
   gsdInput,
-  localizationErrorPxInput,
   coverageInput,
   onChangeGsdInput,
-  onChangeLocalizationErrorPxInput,
   onChangeCoverageInput,
   storedManifestSourceName,
   onResetManifestTemplate,
@@ -219,18 +211,17 @@ export function TacticalDrawer({
   onSelectFeature,
   onHoverDetection,
 }: TacticalDrawerProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const manifestInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <aside className="moonsafe-workbench-panel absolute inset-0 z-40 w-full min-h-0 m-0 pb-[env(safe-area-inset-bottom)] bg-[#111e35]/98 backdrop-blur-md border-0 rounded-none shadow-2xl flex flex-col overflow-hidden lg:top-3 lg:left-3 lg:right-auto lg:bottom-4 lg:w-[clamp(420px,32vw,600px)] lg:pb-0 lg:border lg:border-slate-700/75 lg:rounded-xl">
+    <aside className="relative mx-2.5 my-2.5 pb-[env(safe-area-inset-bottom)] flex-1 min-h-[58dvh] lg:min-h-0 lg:flex-none lg:m-0 lg:pb-0 lg:absolute lg:top-3 lg:left-3 lg:bottom-4 z-30 lg:w-[500px] bg-[#111e35]/96 backdrop-blur-md border border-slate-700/75 rounded-2xl lg:rounded-xl shadow-2xl flex flex-col overflow-hidden">
       {/* Panel Header */}
       <div className="px-4 py-4 lg:px-3.5 lg:py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2.5 bg-[#0d1628]/70">
         <div className="flex items-center gap-3.5 lg:gap-2.5 min-w-0">
-          <div className="w-11 h-11 lg:w-9 lg:h-9 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-sky-400/50 shrink-0" />
+          <div className="w-11 h-11 lg:w-7 lg:h-7 rounded-full bg-gradient-to-br from-slate-200 via-slate-500 to-slate-800 border border-sky-400/50 shrink-0" />
           <div className="min-w-0">
-            <div className="text-lg lg:text-base font-semibold text-slate-100 truncate">{sceneTitle}</div>
-            <div className="flex items-center gap-2 mt-0.5 font-mono text-xs lg:text-xs">
+            <div className="text-lg lg:text-xs font-semibold text-slate-100 truncate">{sceneTitle}</div>
+            <div className="flex items-center gap-2 lg:gap-1.5 mt-0.5 font-mono text-xs lg:text-[9px]">
               <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-slate-800 text-slate-200 lg:text-slate-300">LRO NAC</span>
               <span className="px-2 py-0.5 lg:px-1.5 rounded-md lg:rounded bg-sky-500/15 border border-sky-400/35 text-sky-300 uppercase">
                 {selectedProfile}
@@ -241,68 +232,17 @@ export function TacticalDrawer({
         <button
           type="button"
           onClick={onCollapse}
-          className="font-mono text-sm lg:text-sm font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1.5 px-3 py-2 rounded-xl hover:bg-white/10 cursor-pointer shrink-0"
+          className="font-mono text-sm lg:text-[10px] font-semibold lg:font-normal text-slate-200 lg:text-slate-400 hover:text-white inline-flex items-center gap-1.5 lg:gap-1 px-3 py-2 lg:p-0 rounded-xl hover:bg-white/10 lg:hover:bg-transparent cursor-pointer shrink-0"
         >
           <span>HIDE</span>
           <ChevronRight className="w-5 h-5 lg:w-3.5 lg:h-3.5" />
         </button>
       </div>
 
-      {/* Non-dismissible Autonomous Failsafe Telemetry Banner */}
-      {autonomousFailsafe && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`px-3.5 py-2 border-b font-mono text-[10px] flex flex-col gap-1 ${
-            autonomousFailsafe.severity === 'critical'
-              ? 'bg-rose-950/90 border-[#d83933] text-rose-100'
-              : autonomousFailsafe.severity === 'divert'
-                ? 'bg-amber-950/90 border-amber-400/70 text-amber-100'
-                : 'bg-[#101923]/90 border-emerald-500/35 text-emerald-100'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-bold text-white min-w-0 truncate">
-              {autonomousFailsafe.severity === 'nominal' ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              ) : autonomousFailsafe.severity === 'critical' ? (
-                <ShieldAlert className="w-3.5 h-3.5 text-[#ff6b66] shrink-0" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              )}
-              <span className="truncate">{autonomousFailsafe.stateLabel}</span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-[3px] bg-black/55 border border-white/15 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-emerald-300 shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              Auto-Failsafe: ON
-            </span>
-          </div>
-          {autonomousFailsafe.active && (
-            <div className="flex flex-col gap-0.5 text-[9.5px] leading-snug">
-              <div
-                className={
-                  autonomousFailsafe.severity === 'critical'
-                    ? 'text-rose-200 font-semibold'
-                    : 'text-amber-200 font-semibold'
-                }
-              >
-                {autonomousFailsafe.throttleAdvisory}
-              </div>
-              {autonomousFailsafe.divertStatus &&
-                autonomousFailsafe.severity !== 'critical' && (
-                  <div className="text-[#10b981] font-semibold">
-                    {autonomousFailsafe.divertStatus}
-                  </div>
-                )}
-            </div>
-          )}
-        </div>
-      )}
-
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav
           aria-label="Workbench navigation"
-          className="shrink-0 border-b border-slate-800/90 bg-[#070b18]/70 lg:flex lg:w-[168px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
+          className="shrink-0 border-b border-slate-800/90 bg-[#070b18]/70 lg:flex lg:w-[176px] lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r"
         >
           <section className="border-b border-slate-800/80 p-2">
             <div className="mb-1.5 hidden px-1 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500 lg:block">
@@ -311,12 +251,12 @@ export function TacticalDrawer({
             <div
               role="group"
               aria-label="Workspace sections"
-              className="grid grid-cols-2 gap-1.5 font-mono text-xs lg:grid-cols-1 lg:gap-1 lg:text-[10px]"
+              className="grid grid-cols-2 gap-1.5 font-mono text-xs lg:grid-cols-1 lg:gap-1.5 lg:text-xs"
             >
               {(
                 [
-                  { id: 'input', label: 'Input scene', icon: Upload },
                   { id: 'overview', label: 'Overview', icon: Globe },
+                  { id: 'input', label: 'Input scene', icon: Upload },
                   { id: 'thresholds', label: 'Thresholds', icon: Activity },
                   { id: 'inspector', label: 'Inspector', icon: Layers },
                 ] as const
@@ -326,13 +266,13 @@ export function TacticalDrawer({
                   type="button"
                   aria-pressed={hudTab === tab.id}
                   onClick={() => onChangeHudTab(tab.id)}
-                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer lg:min-h-[54px] lg:flex-col lg:items-start lg:justify-center lg:gap-1.5 ${
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer lg:min-h-[62px] lg:px-3 lg:flex-col lg:items-start lg:justify-center lg:gap-2 ${
                     hudTab === tab.id
                       ? 'border-sky-400/45 bg-sky-500/12 text-sky-200 font-semibold'
                       : 'border-slate-800/80 bg-[#111e35]/60 text-slate-300 hover:border-slate-600 hover:text-white'
                   }`}
                 >
-                  <tab.icon className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
+                  <tab.icon className="h-5 w-5 lg:h-[22px] lg:w-[22px] shrink-0 text-sky-400" aria-hidden="true" />
                   <span>{tab.label}</span>
                 </button>
               ))}
@@ -342,7 +282,7 @@ export function TacticalDrawer({
         </nav>
 
       {/* Tab Content */}
-      <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-5 sm:p-6 lg:p-4 flex flex-col gap-4 text-base lg:text-sm select-text">
+      <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 lg:p-3 flex flex-col gap-4 lg:gap-2.5 text-base lg:text-xs select-text">
         {/* OVERVIEW TAB */}
         {hudTab === 'overview' && (
           <>
@@ -480,8 +420,7 @@ export function TacticalDrawer({
             })()}
 
             {/* Autonomous Safe-Landing Zone Recommender Quick-Jump Cards */}
-            {((safeTerrainPct !== null && safeTerrainPct < 50) || autonomousFailsafe?.active) &&
-              recommendedZones.length > 0 && (
+            {safeTerrainPct !== null && safeTerrainPct < 50 && recommendedZones.length > 0 && (
               <div className="flex flex-col gap-1.5 pt-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] text-[#10b981] uppercase tracking-[0.12em]">
@@ -494,7 +433,6 @@ export function TacticalDrawer({
                 <div className="flex flex-col gap-1.5">
                   {recommendedZones.map((zone) => {
                     const isSelected = selectedLandingZoneId === zone.id;
-                    const isAutoPicked = autonomousFailsafe?.autoSelectedZone?.id === zone.id;
                     return (
                       <button
                         key={zone.id}
@@ -509,11 +447,6 @@ export function TacticalDrawer({
                         <span className="flex items-center gap-2 min-w-0">
                           <MapPin className="w-3.5 h-3.5 text-[#10b981] shrink-0" />
                           <span className="font-mono font-bold text-white">{zone.rank}</span>
-                          {isAutoPicked && (
-                            <span className="px-1 py-0.2 rounded bg-emerald-500/20 border border-emerald-400/50 text-[8.5px] font-mono text-emerald-200 uppercase">
-                              AUTO
-                            </span>
-                          )}
                           <span className="text-[#10b981] font-mono font-semibold">
                             {zone.safePct.toFixed(0)}% clear
                           </span>
@@ -588,22 +521,11 @@ export function TacticalDrawer({
               </div>
             )}
 
-            {jobIsRunning && scanElapsedSec >= 10 && (
+            {jobIsRunning && scanElapsedSec >= 15 && (
               <div className="px-2.5 py-2 rounded-[4px] border border-[#d83933]/40 bg-[#d83933]/10 text-[11px] text-slate-200 leading-snug">
                 {activeJob?.status === 'queued'
                   ? `Waiting in queue (${scanElapsedSec}s — Render may be waking from sleep or finishing an earlier CPU scan).`
-                  : `Past the 10-second target: ${activeJob?.stage ?? 'scan'} is still running (${scanElapsedSec}s) on backend CPU.`}
-              </div>
-            )}
-
-            {activeJob?.status === 'completed' && activeJob.created_at && activeJob.completed_at && (
-              <div className="px-2.5 py-2 rounded-[4px] border border-emerald-500/35 bg-emerald-950/20 text-[11px] text-emerald-200 leading-snug">
-                {(() => {
-                  const elapsed = (Date.parse(activeJob.completed_at) - Date.parse(activeJob.created_at)) / 1000;
-                  return Number.isFinite(elapsed) && elapsed >= 0
-                    ? `Screening completed in ${elapsed.toFixed(1)}s ${elapsed < 10 ? '· under target' : '· over 10-second target'}`
-                    : 'Screening completed';
-                })()}
+                  : `Running ${activeJob?.stage ?? 'scan'} (${scanElapsedSec}s) on backend CPU…`}
               </div>
             )}
 
@@ -667,13 +589,6 @@ export function TacticalDrawer({
             </div>
 
             <input
-              ref={fileInputRef}
-              type="file"
-              accept=".png,.jpg,.jpeg,.tif,.tiff"
-              className="hidden"
-              onChange={(e) => onChangePendingFile(e.target.files?.[0] ?? null)}
-            />
-            <input
               ref={manifestInputRef}
               type="file"
               accept=".json"
@@ -683,7 +598,7 @@ export function TacticalDrawer({
 
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={onRequestUpload}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -767,19 +682,6 @@ export function TacticalDrawer({
                     <option value="partial">partial</option>
                     <option value="missing">missing</option>
                   </select>
-                </label>
-                <label className="col-span-2 flex flex-col gap-1 text-slate-300 lg:text-slate-400">
-                  <span>Calibrated localization error on this raster (px)</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min={0}
-                    value={localizationErrorPxInput}
-                    onChange={(e) => onChangeLocalizationErrorPxInput(e.target.value)}
-                    placeholder="Leave blank if unknown"
-                    className="ms-input py-2 lg:py-1 px-2.5 lg:px-2 text-sm lg:text-xs font-mono"
-                  />
-                  <span className="text-[10px] text-slate-500">Use a measured validation error; this value propagates to size and position uncertainty.</span>
                 </label>
               </div>
             )}

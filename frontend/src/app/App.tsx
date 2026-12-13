@@ -34,7 +34,6 @@ import { TacticalDrawer, type HudTab, type InspectorSubTab } from './components/
 import { TelemetrySceneBar } from './components/WorkbenchToolbars';
 import {
   computeDivertCorridors,
-  evaluateAutonomousFailsafe,
   fetchGeminiStatus,
   isNominalTargetUnsafe,
   LeafletMapCanvas,
@@ -45,7 +44,6 @@ import {
   type OrbitalPin,
   type RecommendedLandingZone,
 } from '../features/map';
-import { evaluateLandingFootprint } from '../features/map/missionTools';
 import type {
   DetectionWithGeo,
   FootprintProbe,
@@ -89,13 +87,19 @@ interface StoredManifestTemplate {
 
 const MANIFEST_STORAGE_KEY = 'moonsafe.stored_manifest_v1';
 
+function hasLrocNacProductId(sourceImageId: string | undefined): boolean {
+  return Boolean(
+    sourceImageId && /(?:^|[^a-z0-9])M1\d{8,9}(?:LR|L|R)(?:[EC])?(?![a-z0-9])/i.test(sourceImageId),
+  );
+}
+
 const DEFAULT_STORED_MANIFEST: StoredManifestTemplate = {
-  gsd_x_m_per_px: null,
-  gsd_y_m_per_px: null,
-  coverage: 'missing',
+  gsd_x_m_per_px: 0.5,
+  gsd_y_m_per_px: 0.5,
+  coverage: 'valid',
   coordinate_frame: 'image_px',
   image_to_lunar: null,
-  sourceName: 'No verified image scale',
+  sourceName: 'Auto-manifest (0.50 m/px · valid)',
 };
 
 function loadStoredManifest(): StoredManifestTemplate {
@@ -103,22 +107,19 @@ function loadStoredManifest(): StoredManifestTemplate {
     const raw = window.localStorage.getItem(MANIFEST_STORAGE_KEY);
     if (!raw) return DEFAULT_STORED_MANIFEST;
     const parsed = JSON.parse(raw) as Partial<StoredManifestTemplate>;
-    if (parsed.sourceName === 'Auto-manifest (0.50 m/px · valid)') {
-      return DEFAULT_STORED_MANIFEST;
-    }
     return {
       gsd_x_m_per_px:
         typeof parsed.gsd_x_m_per_px === 'number' && parsed.gsd_x_m_per_px > 0
           ? parsed.gsd_x_m_per_px
-          : null,
+          : 0.5,
       gsd_y_m_per_px:
         typeof parsed.gsd_y_m_per_px === 'number' && parsed.gsd_y_m_per_px > 0
           ? parsed.gsd_y_m_per_px
-          : null,
+          : 0.5,
       coverage:
         parsed.coverage === 'valid' || parsed.coverage === 'partial' || parsed.coverage === 'missing'
           ? parsed.coverage
-          : 'missing',
+          : 'valid',
       coordinate_frame:
         parsed.coordinate_frame === 'lunar_local_m' ? 'lunar_local_m' : 'image_px',
       image_to_lunar: parsed.image_to_lunar ?? null,
@@ -188,8 +189,6 @@ interface OverlapThresholdInputs {
   unsafe_boulder_size_m: number;
   caution_boulder_count: number;
   unsafe_boulder_count: number;
-  caution_density_per_100m2?: number;
-  unsafe_density_per_100m2?: number;
   min_valid_coverage?: number;
   min_cell_coverage?: number;
   min_detection_confidence?: number;
@@ -209,15 +208,16 @@ function recalculateRiskGridWithBoxOverlap(
   const minConf = thresholds.min_detection_confidence ?? thresholds.min_confidence ?? 0.25;
   const minValidCoverage = thresholds.min_valid_coverage ?? thresholds.min_cell_coverage ?? 0.8;
   const dets = detections.filter((d) => (d.confidence ?? 1) >= minConf);
-  const gsd = image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0 ? image.gsd_x_m_per_px : null;
+  const gsd = image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0 ? image.gsd_x_m_per_px : 0.5;
   const cellSizeM = thresholds.cell_size_m || baseGrid.cell_size_m || 10;
   const halfSpan =
     baseGrid.coordinate_frame === 'lunar_local_m'
       ? cellSizeM / 2
-      : Math.max(8, gsd ? cellSizeM / gsd / 2 : 8);
+      : Math.max(8, cellSizeM / gsd / 2);
 
   const sceneUnresolvable =
     image?.coverage === 'missing' ||
+    image?.coverage === 'partial' ||
     !(image?.gsd_x_m_per_px && image.gsd_x_m_per_px > 0);
 
   const updatedCells = baseGrid.cells.map((cell) => {
@@ -244,31 +244,16 @@ function recalculateRiskGridWithBoxOverlap(
       const sizeM =
         typeof d.estimated_size_m === 'number'
           ? d.estimated_size_m
-          : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * (gsd ?? 0);
+          : Math.max(d.bbox_px[2] - d.bbox_px[0], d.bbox_px[3] - d.bbox_px[1]) * gsd;
       return Math.max(acc, sizeM);
     }, 0);
 
-    const coverage = Math.max(0, Math.min(1, cell.coverage));
-    const cellAreaM2 = baseGrid.coordinate_frame === 'lunar_local_m'
-      ? cellSizeM * cellSizeM
-      : gsd ? cellSizeM * cellSizeM : null;
-    const density = cellAreaM2 && coverage > 0
-      ? (count / (cellAreaM2 * coverage)) * 100
-      : null;
     let nextClass: RiskClass = 'safe';
-    if (sceneUnresolvable || coverage < minValidCoverage) {
+    if ((sceneUnresolvable && cell.class === 'uncertain') || cell.coverage < minValidCoverage) {
       nextClass = 'uncertain';
-    } else if (
-      maxBoulderM >= thresholds.unsafe_boulder_size_m ||
-      count >= thresholds.unsafe_boulder_count ||
-      (density !== null && thresholds.unsafe_density_per_100m2 !== undefined && density >= thresholds.unsafe_density_per_100m2)
-    ) {
+    } else if (maxBoulderM >= thresholds.unsafe_boulder_size_m || count >= thresholds.unsafe_boulder_count) {
       nextClass = 'unsafe';
-    } else if (
-      maxBoulderM >= thresholds.caution_boulder_size_m ||
-      count >= thresholds.caution_boulder_count ||
-      (density !== null && thresholds.caution_density_per_100m2 !== undefined && density >= thresholds.caution_density_per_100m2)
-    ) {
+    } else if (maxBoulderM >= thresholds.caution_boulder_size_m || count >= thresholds.caution_boulder_count) {
       nextClass = 'caution';
     }
 
@@ -277,7 +262,6 @@ function recalculateRiskGridWithBoxOverlap(
       class: nextClass,
       boulder_count: count,
       max_size_m: count > 0 ? maxBoulderM : null,
-      density_per_100m2: density,
     };
   });
 
@@ -337,6 +321,7 @@ function requestGyroFromUserGesture(): void {
 }
 
 export function App() {
+  const rasterFileInputRef = useRef<HTMLInputElement | null>(null);
   const [showCover, setShowCover] = useState(() => !shouldStartInRoverMode());
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     shouldStartInRoverMode() ? 'rover_monitor' : '2d_map',
@@ -373,9 +358,8 @@ export function App() {
   const [pendingManifest, setPendingManifest] = useState<File | null>(null);
   const [showGsdOverride, setShowGsdOverride] = useState(false);
   const [gsdInput, setGsdInput] = useState(() =>
-    storedManifest.gsd_x_m_per_px ? String(storedManifest.gsd_x_m_per_px) : '',
+    storedManifest.gsd_x_m_per_px ? String(storedManifest.gsd_x_m_per_px) : '0.50',
   );
-  const [localizationErrorPxInput, setLocalizationErrorPxInput] = useState('');
   const [coverageInput, setCoverageInput] = useState<'valid' | 'partial' | 'missing'>(
     () => storedManifest.coverage,
   );
@@ -605,11 +589,12 @@ export function App() {
   }, [activeJob?.job_id, activeJob?.status, pollJobOnce]);
 
   const selectedImage = images.find((i) => i.image_id === selectedImageId) ?? null;
+  const selectedImageHasNacId = !selectedImage || hasLrocNacProductId(selectedImage.source_image_id);
   const activeRegion =
     ORBITAL_SAMPLE_REGIONS.find((r) => r.id === activeRegionId) ?? ORBITAL_SAMPLE_REGIONS[0];
-  const activeGrid = overrideGrid ?? results?.risk_grid ?? null;
-  const activeAdvice = landingAdviceOverride ?? results?.landing_advice ?? null;
-  const detections = (results?.detections ?? []) as DetectionWithGeo[];
+  const activeGrid = selectedImageHasNacId ? overrideGrid ?? results?.risk_grid ?? null : null;
+  const activeAdvice = selectedImageHasNacId ? landingAdviceOverride ?? results?.landing_advice ?? null : null;
+  const detections = (selectedImageHasNacId ? results?.detections ?? [] : []) as DetectionWithGeo[];
 
   const filteredDetections = useMemo(
     () => detections.filter((d) => d.confidence >= layers.minDetectionConfidence),
@@ -690,10 +675,9 @@ export function App() {
   }, [activeGrid, selectedImage, filteredDetections]);
 
   const divertCorridors = useMemo(() => {
-    if ((!nominalUnsafe && !recommendedZones.length) || !selectedImage || recommendedZones.length === 0) {
+    if (!nominalUnsafe || !selectedImage || recommendedZones.length === 0) {
       return [];
     }
-    if (!nominalUnsafe) return [];
     const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
     const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
     return computeDivertCorridors(
@@ -704,82 +688,6 @@ export function App() {
       affine,
     );
   }, [nominalUnsafe, selectedImage, recommendedZones, activeGrid, filteredDetections]);
-
-  const footprintEvaluation = useMemo(() => {
-    if (!footprintProbe || !selectedImage) return null;
-    return evaluateLandingFootprint(
-      footprintProbe.centerPx,
-      footprintProbe.diameter,
-      footprintProbe.unit,
-      selectedImage,
-      filteredDetections,
-      activeGrid,
-    );
-  }, [footprintProbe, selectedImage, filteredDetections, activeGrid]);
-
-  const shadowObscuredPct = useMemo(() => {
-    if (!layers.showShadowSweep || !selectedImage || filteredDetections.length === 0) return 0;
-    const gsdX =
-      selectedImage.gsd_x_m_per_px && selectedImage.gsd_x_m_per_px > 0
-        ? selectedImage.gsd_x_m_per_px
-        : 0.5;
-    const elevRad = (Math.max(5, Math.min(85, layers.sunElevationDeg)) * Math.PI) / 180;
-    const cotElev = 1 / Math.tan(elevRad);
-    let shadowAreaPx = 0;
-    for (const d of filteredDetections.slice(0, 400)) {
-      const wPx = Math.max(1, Math.abs(d.bbox_px[2] - d.bbox_px[0]));
-      const hPx = Math.max(1, Math.abs(d.bbox_px[3] - d.bbox_px[1]));
-      const heightM =
-        d.estimated_size_m && d.estimated_size_m > 0
-          ? d.estimated_size_m * 0.55
-          : (wPx + hPx) * 0.5 * gsdX * 0.55;
-      const shadowLenPx = (heightM * cotElev) / gsdX;
-      shadowAreaPx += Math.max(wPx, hPx) * shadowLenPx;
-    }
-    const totalPx = Math.max(1, selectedImage.width_px * selectedImage.height_px);
-    return Math.min(100, (shadowAreaPx / totalPx) * 100);
-  }, [layers.showShadowSweep, layers.sunElevationDeg, selectedImage, filteredDetections]);
-
-  const autonomousFailsafe = useMemo(() => {
-    if (!selectedImage) return null;
-    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
-    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
-    return evaluateAutonomousFailsafe({
-      safeTerrainPct,
-      riskGrid: activeGrid,
-      detections: filteredDetections,
-      imageMetadata: selectedImage,
-      canvasFrame,
-      affine,
-      recommendedZones,
-      footprintEvaluation,
-      shadowObscuredPct,
-    });
-  }, [
-    selectedImage,
-    activeGrid,
-    safeTerrainPct,
-    filteredDetections,
-    recommendedZones,
-    footprintEvaluation,
-    shadowObscuredPct,
-  ]);
-
-  const activeDivertCorridors = useMemo(() => {
-    if ((!nominalUnsafe && !autonomousFailsafe?.active) || !selectedImage || recommendedZones.length === 0) {
-      return [];
-    }
-    if (divertCorridors.length > 0) return divertCorridors;
-    const resultFrame = activeGrid?.coordinate_frame ?? selectedImage.coordinate_frame;
-    const { canvasFrame, affine } = resolveViewerFrame(selectedImage, resultFrame);
-    return computeDivertCorridors(
-      recommendedZones,
-      filteredDetections,
-      selectedImage,
-      canvasFrame,
-      affine,
-    );
-  }, [nominalUnsafe, autonomousFailsafe?.active, divertCorridors, selectedImage, recommendedZones, activeGrid, filteredDetections]);
 
   const handleSetTraverseMode = useCallback((next: boolean) => {
     setTraverseMode(next);
@@ -792,33 +700,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const shouldShowSafe =
-      isLowSafeTerrain || nominalUnsafe || Boolean(autonomousFailsafe?.active);
+    const shouldShowSafe = isLowSafeTerrain || nominalUnsafe;
     setLayers((prev) =>
       prev.showSafeZones === shouldShowSafe
         ? prev
         : { ...prev, showSafeZones: shouldShowSafe },
     );
-  }, [isLowSafeTerrain, nominalUnsafe, autonomousFailsafe?.active, activeGrid]);
-
-  const lastAutoFailsafeSigRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!autonomousFailsafe?.active) {
-      lastAutoFailsafeSigRef.current = null;
-      return;
-    }
-    const sig = `${results?.job_id ?? 'nojob'}:${autonomousFailsafe.triggerSignature}`;
-    if (lastAutoFailsafeSigRef.current === sig) return;
-    lastAutoFailsafeSigRef.current = sig;
-
-    if (autonomousFailsafe.autoSelectedZone) {
-      const zone = autonomousFailsafe.autoSelectedZone;
-      setSelectedLandingZoneId(zone.id);
-      setFocusedLandingZone({ id: zone.id, nonce: Date.now() });
-    }
-    setVerdictDismissed(false);
-    setVerdictNonce((n) => n + 1);
-  }, [autonomousFailsafe, results?.job_id]);
+  }, [isLowSafeTerrain, nominalUnsafe, activeGrid]);
 
   useEffect(() => {
     if (!landingVerdict || verdictDismissed) return;
@@ -948,13 +836,10 @@ export function App() {
         image_id: selectedImage.image_id,
         threshold_profile: selectedProfile,
         size_method: 'max_bbox_extent',
-        ...(localizationErrorPxInput.trim() && Number(localizationErrorPxInput) >= 0
-          ? { model_localization_error_px: Number(localizationErrorPxInput) }
-          : {}),
         include_landing_advice: false,
         detection_options: {
           confidence_threshold: 0.30,
-          tile_size: 640,
+          tile_size: 512,
           tile_overlap_ratio: 0.22,
           merge_strategy: 'nms',
           slicing_backend: 'builtin',
@@ -999,16 +884,6 @@ export function App() {
     }
   }
 
-  function handleSelectRasterFile(file: File | null) {
-    setPendingFile(file);
-    setPendingManifest(null);
-    // Metadata belongs to a specific raster. Require a matching sidecar or a
-    // fresh manual scale entry instead of carrying the previous image's scale.
-    setGsdInput('');
-    setCoverageInput('missing');
-    persistManifestTemplate(DEFAULT_STORED_MANIFEST);
-  }
-
   async function handleSelectManifestFile(file: File | null) {
     setPendingManifest(file);
     if (!file) return;
@@ -1018,7 +893,7 @@ export function App() {
       const gx =
         typeof parsed.gsd_x_m_per_px === 'number' && parsed.gsd_x_m_per_px > 0
           ? parsed.gsd_x_m_per_px
-          : null;
+          : storedManifest.gsd_x_m_per_px;
       const gy =
         typeof parsed.gsd_y_m_per_px === 'number' && parsed.gsd_y_m_per_px > 0
           ? parsed.gsd_y_m_per_px
@@ -1026,7 +901,7 @@ export function App() {
       const cov =
         parsed.coverage === 'valid' || parsed.coverage === 'partial' || parsed.coverage === 'missing'
           ? parsed.coverage
-          : 'missing';
+          : storedManifest.coverage;
       const frame =
         parsed.coordinate_frame === 'lunar_local_m' ? 'lunar_local_m' : 'image_px';
       const next: StoredManifestTemplate = {
@@ -1038,7 +913,7 @@ export function App() {
         sourceName: file.name,
       };
       persistManifestTemplate(next);
-      setGsdInput(gx ? String(gx) : '');
+      if (gx) setGsdInput(String(gx));
       setCoverageInput(cov);
       setUploadError(null);
     } catch {
@@ -1053,7 +928,8 @@ export function App() {
     try {
       const prepared = await downscaleRasterFile(pendingFile, 1024, 0.88, 1600);
       const parsedGsd = Number(gsdInput);
-      const baseGsd = Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : null;
+      const baseGsd =
+        Number.isFinite(parsedGsd) && parsedGsd > 0 ? parsedGsd : storedManifest.gsd_x_m_per_px;
       const effectiveGsdX = baseGsd ? baseGsd * prepared.scaleX : null;
       const effectiveGsdY = baseGsd ? baseGsd * prepared.scaleY : null;
       const sourceStem = pendingFile.name.replace(/\.[^.]+$/, '') || 'nac_scene';
@@ -1093,8 +969,8 @@ export function App() {
           gsd_x_m_per_px: effectiveGsdX,
           gsd_y_m_per_px: effectiveGsdY,
           coverage: coverageInput,
-          coordinate_frame: 'image_px',
-          image_to_lunar: null,
+          coordinate_frame: storedManifest.coordinate_frame,
+          image_to_lunar: storedManifest.image_to_lunar,
         };
         manifestToSend = new File(
           [JSON.stringify(autoManifest, null, 2)],
@@ -1326,10 +1202,49 @@ export function App() {
     if (mode === '2d_map') setFitSignal((n) => n + 1);
   };
 
+  const showMapTools = () => {
+    setViewMode('2d_map');
+    setFitSignal((n) => n + 1);
+  };
+  const handleTopLayerChange = (next: typeof layers) => {
+    setLayers(next);
+    showMapTools();
+  };
+  const handleToggleSplitCompare = () => {
+    showMapTools();
+    setSplitCompare((prev) => !prev);
+  };
+  const handleToggleTraverse = () => {
+    showMapTools();
+    setTraverseMode((prev) => {
+      const next = !prev;
+      if (next) setCrossSectionMode(false);
+      return next;
+    });
+  };
+  const handleToggleCrossSection = () => {
+    showMapTools();
+    handleSetCrossSectionMode(!crossSectionMode);
+  };
+
   return (
-    <div className="moonsafe-space h-dvh min-h-dvh w-full overflow-hidden flex flex-col bg-[#060818] text-[#f1f5f9] select-none">
+    <div className="moonsafe-space min-h-dvh w-full overflow-x-hidden overflow-y-auto flex flex-col lg:h-dvh lg:w-screen lg:overflow-hidden bg-[#060818] text-[#f1f5f9] select-none">
+      <input
+        ref={rasterFileInputRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.tif,.tiff"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0] ?? null;
+          event.currentTarget.value = '';
+          if (!file) return;
+          setPendingFile(file);
+          setHudTab('input');
+          setRailVisible(true);
+        }}
+      />
       {/* Top Orbital HUD Bar */}
-      <header className="moonsafe-space-header min-h-[68px] lg:min-h-14 shrink-0 px-3.5 sm:px-6 lg:px-5 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
+      <header className="min-h-[68px] lg:min-h-12 shrink-0 px-3.5 sm:px-6 lg:px-4 border-b border-slate-800/80 bg-[#0d1430]/95 backdrop-blur-md flex items-center justify-between gap-2 z-40">
         <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-1.5 min-w-0">
           <button
             type="button"
@@ -1420,7 +1335,7 @@ export function App() {
       </header>
 
       {viewMode !== 'rover_monitor' && (
-        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#101832]/90 px-4 py-3">
+        <div className="hidden lg:flex shrink-0 items-center justify-center border-b border-slate-800/80 bg-[#101832]/90 px-3 py-2">
           <TelemetrySceneBar
             sceneTitle={sceneTitle}
             selectedImage={selectedImage}
@@ -1432,6 +1347,16 @@ export function App() {
             variant="desktop"
             showSceneCycle={false}
             showModeTabs
+            layers={layers}
+            onChangeLayers={handleTopLayerChange}
+            detectionCount={filteredDetections.length}
+            riskGridCount={activeGrid?.cells.length ?? 0}
+            splitCompare={splitCompare}
+            onToggleSplitCompare={handleToggleSplitCompare}
+            traverseMode={traverseMode}
+            onToggleTraverse={handleToggleTraverse}
+            crossSectionMode={crossSectionMode}
+            onToggleCrossSection={handleToggleCrossSection}
           />
         </div>
       )}
@@ -1447,18 +1372,39 @@ export function App() {
           onCycleScene={cycleScene}
           onSelectViewMode={handleSelectViewMode}
           variant="mobile"
+          showModeTabs
+          layers={layers}
+          onChangeLayers={handleTopLayerChange}
+          detectionCount={filteredDetections.length}
+          riskGridCount={activeGrid?.cells.length ?? 0}
+          splitCompare={splitCompare}
+          onToggleSplitCompare={handleToggleSplitCompare}
+          traverseMode={traverseMode}
+          onToggleTraverse={handleToggleTraverse}
+          crossSectionMode={crossSectionMode}
+          onToggleCrossSection={handleToggleCrossSection}
         />
       </div>
 
       {/* Main Full-Viewport Orbital / Map Stage + Scrollable Mobile HUD */}
-      <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col w-full">
+      <div className="relative flex-1 flex flex-col lg:min-h-0 w-full">
         <main
-          className="moonsafe-space-stage relative flex-1 min-h-0 h-full w-full overflow-hidden"
+          className={`moonsafe-space-stage relative w-full lg:h-full lg:flex-1 lg:min-h-0 ${
+            viewMode === 'rover_monitor'
+              ? 'min-h-[70dvh] h-auto overflow-hidden'
+              : (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
+                ? 'h-auto py-3 overflow-visible lg:py-0 lg:h-full'
+                : 'h-[48dvh] min-h-[300px] overflow-hidden lg:h-full'
+          }`}
         >
           {/* Background Canvas Layer */}
           <div
-            className={`absolute inset-0 z-0 transition-all duration-200 ${
-              viewMode !== 'rover_monitor' && railVisible ? 'moonsafe-map-with-panel' : ''
+            className={`${
+              (viewMode === '2d_map' || viewMode === '3d_surface') && !selectedImage
+                ? 'relative lg:absolute lg:inset-0'
+                : 'absolute inset-0'
+            } z-0 transition-all duration-200 ${
+              viewMode !== 'rover_monitor' && railVisible ? 'lg:pl-[516px]' : ''
             }`}
           >
           {viewMode === '3d_orbit' && (
@@ -1487,32 +1433,33 @@ export function App() {
           )}
 
           {viewMode === '3d_surface' && !selectedImage && (
-              <div className="w-full h-full flex items-center justify-center p-5 sm:p-8">
-                <div className="ms-panel max-w-2xl w-full p-7 sm:p-10 lg:p-12 flex flex-col items-center text-center gap-5 lg:gap-6 shadow-xl">
-                <span className="w-16 h-16 lg:w-20 lg:h-20 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <Mountain className="w-9 h-9 lg:w-11 lg:h-11 text-sky-300" />
+            <div className="w-full h-full flex items-center justify-center p-4">
+              <div className="ms-panel max-w-md w-full p-5 flex flex-col items-center text-center gap-3 shadow-xl">
+                <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
+                  <Mountain className="w-7 h-7 lg:w-5 lg:h-5 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-2xl sm:text-3xl font-semibold text-white">No Terrain Raster Loaded</h3>
-                  <p className="text-base sm:text-lg text-slate-300 mt-2 leading-relaxed">
+                  <h3 className="text-lg lg:text-sm font-semibold text-white">No Terrain Raster Loaded</h3>
+                  <p className="text-sm lg:text-xs text-slate-300 lg:text-slate-400 mt-1">
                     Upload an LRO NAC image or capture from camera to inspect 3D surface relief.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-3">
+                <div className="flex flex-wrap items-center justify-center gap-2.5 lg:gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setRailVisible(true);
                       setHudTab('input');
+                      rasterFileInputRef.current?.click();
                     }}
-                    className="ms-btn-primary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
+                    className="ms-btn-primary text-sm lg:text-xs font-semibold lg:font-medium px-5 py-3 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('3d_orbit')}
-                    className="ms-btn-secondary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
+                    className="ms-btn-secondary text-sm lg:text-xs font-medium px-5 py-3 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
                   >
                     3D Orbit Moon
                   </button>
@@ -1544,15 +1491,10 @@ export function App() {
                 onChangeTraverseMode={handleSetTraverseMode}
                 crossSectionMode={crossSectionMode}
                 onChangeCrossSectionMode={handleSetCrossSectionMode}
-                landingZones={
-                  layers.showSafeZones || nominalUnsafe || Boolean(autonomousFailsafe?.active)
-                    ? recommendedZones
-                    : []
-                }
-                divertCorridors={activeDivertCorridors}
+                landingZones={layers.showSafeZones || nominalUnsafe ? recommendedZones : []}
+                divertCorridors={divertCorridors}
                 selectedLandingZoneId={selectedLandingZoneId}
                 focusedLandingZone={focusedLandingZone}
-                autonomousFailsafe={autonomousFailsafe}
                 onSelect={(f) => {
                   setSelectedFeature(f);
                   if (f) {
@@ -1561,13 +1503,7 @@ export function App() {
                     setInspectorSubTab('boulders');
                   }
                 }}
-                onPlaceProbe={(centerPx) =>
-                  setFootprintProbe({
-                    centerPx,
-                    diameter: selectedProfile === 'rover' ? 8 : 25,
-                    unit: 'm',
-                  })
-                }
+                onPlaceProbe={() => {}}
                 onAddTraverseWaypoint={() => {}}
                 onSelectLandingCandidate={handleSelectCandidate}
                 onSelectLandingZone={(zone) => setSelectedLandingZoneId(zone?.id ?? null)}
@@ -1591,32 +1527,29 @@ export function App() {
           )}
 
           {viewMode === '2d_map' && !selectedImage && (
-              <div className="w-full h-full flex items-center justify-center p-5 sm:p-8">
-              <div className="ms-panel max-w-2xl w-full p-7 sm:p-10 lg:p-12 flex flex-col items-center text-center gap-5 lg:gap-6 shadow-xl rounded-2xl">
-                <span className="w-16 h-16 lg:w-20 lg:h-20 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-                  <MapIcon className="w-9 h-9 lg:w-11 lg:h-11 text-sky-300" />
+            <div className="w-full h-full flex items-center justify-center p-4">
+              <div className="ms-panel max-w-md w-full p-6 lg:p-5 flex flex-col items-center text-center gap-4 lg:gap-3 shadow-xl rounded-2xl lg:rounded-xl">
+                <span className="w-16 h-16 lg:w-11 lg:h-11 rounded-2xl lg:rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
+                  <MapIcon className="w-8 h-8 lg:w-5 lg:h-5 text-sky-300" />
                 </span>
                 <div>
-                  <h3 className="text-2xl sm:text-3xl font-semibold text-white">Ready to Screen Lunar Terrain</h3>
-                  <p className="text-base sm:text-lg text-slate-300 mt-2 leading-relaxed">
+                  <h3 className="text-xl lg:text-sm font-semibold text-white">Ready to Screen Lunar Terrain</h3>
+                  <p className="text-sm sm:text-base lg:text-xs text-slate-300 lg:text-slate-400 mt-1.5 lg:mt-1 leading-relaxed">
                     Upload a lunar NAC image in the INPUT panel to detect boulders and map safe landing zones.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-3">
+                <div className="flex flex-wrap items-center justify-center gap-3 lg:gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setRailVisible(true);
-                      setHudTab('input');
-                    }}
-                    className="ms-btn-primary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
+                    onClick={() => rasterFileInputRef.current?.click()}
+                    className="ms-btn-primary text-base lg:text-xs font-semibold lg:font-medium px-6 py-3.5 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
                   >
                     Upload Image
                   </button>
                   <button
                     type="button"
                     onClick={() => setCameraOpen(true)}
-                    className="ms-btn-secondary min-h-14 text-base font-semibold px-7 py-4 rounded-xl"
+                    className="ms-btn-secondary text-base lg:text-xs font-medium px-6 py-3.5 lg:px-4 lg:py-2 rounded-xl lg:rounded-lg"
                   >
                     Use Camera
                   </button>
@@ -1631,14 +1564,14 @@ export function App() {
           <button
             type="button"
             onClick={() => setRailVisible(true)}
-            className="absolute top-3 left-3 z-20 bg-[#11182e]/95 border border-[#d83933]/60 rounded-lg px-4 py-3 font-mono text-base text-white cursor-pointer"
+            className="absolute top-3 left-3 z-20 bg-[#11182e]/95 border border-[#d83933]/60 rounded-lg px-3.5 py-2 lg:px-3 lg:py-1.5 font-mono text-sm lg:text-xs text-white cursor-pointer"
           >
             Open workspace panel
           </button>
         )}
       </main>
 
-        {/* Persistent left workbench on desktop; full-stage drawer on mobile. */}
+        {/* Floating Right Tactical Drawer (in-flow below stage on mobile, floating right rail on lg+) */}
         {railVisible && viewMode !== 'rover_monitor' && (
           <TacticalDrawer
             hudTab={hudTab}
@@ -1650,6 +1583,7 @@ export function App() {
               setViewMode('2d_map');
               setFitSignal((n) => n + 1);
             }}
+            onRequestUpload={() => rasterFileInputRef.current?.click()}
             sceneTitle={sceneTitle}
             sceneProduct={sceneProduct}
             gsdDisplay={gsdDisplay}
@@ -1681,16 +1615,14 @@ export function App() {
             recommendedZones={recommendedZones}
             selectedLandingZoneId={selectedLandingZoneId}
             onLocateLandingZone={handleLocateLandingZone}
-            autonomousFailsafe={autonomousFailsafe}
             pendingFile={pendingFile}
             pendingManifest={pendingManifest}
-            onChangePendingFile={handleSelectRasterFile}
+            onChangePendingFile={setPendingFile}
             onOpenCamera={() => setCameraOpen(true)}
             onSelectManifestFile={(f) => void handleSelectManifestFile(f)}
             showGsdOverride={showGsdOverride}
             onToggleGsdOverride={() => setShowGsdOverride((v) => !v)}
             gsdInput={gsdInput}
-            localizationErrorPxInput={localizationErrorPxInput}
             coverageInput={coverageInput}
             onChangeGsdInput={(val) => {
               setGsdInput(val);
@@ -1702,18 +1634,8 @@ export function App() {
                   gsd_y_m_per_px: num,
                   sourceName: `Custom (${num.toFixed(2)} m/px · ${coverageInput})`,
                 });
-              } else if (val.trim() === '') {
-                persistManifestTemplate({
-                  ...storedManifest,
-                  gsd_x_m_per_px: null,
-                  gsd_y_m_per_px: null,
-                  coverage: 'missing',
-                  sourceName: 'No verified image scale',
-                });
-                setCoverageInput('missing');
               }
             }}
-            onChangeLocalizationErrorPxInput={setLocalizationErrorPxInput}
             onChangeCoverageInput={(cov) => {
               setCoverageInput(cov);
               persistManifestTemplate({
@@ -1725,8 +1647,8 @@ export function App() {
             storedManifestSourceName={storedManifest.sourceName}
             onResetManifestTemplate={() => {
               persistManifestTemplate(DEFAULT_STORED_MANIFEST);
-              setGsdInput('');
-              setCoverageInput('missing');
+              setGsdInput('0.50');
+              setCoverageInput('valid');
               setPendingManifest(null);
             }}
             isUploading={isUploading}
@@ -1753,17 +1675,11 @@ export function App() {
             layers={layers}
             onChangeLayers={setLayers}
             traverseMode={traverseMode}
-            onToggleTraverse={() => {
-              setTraverseMode((prev) => {
-                const next = !prev;
-                if (next) setViewMode('2d_map');
-                return next;
-              });
-            }}
+            onToggleTraverse={handleToggleTraverse}
             splitCompare={splitCompare}
-            onToggleSplitCompare={() => setSplitCompare((prev) => !prev)}
+            onToggleSplitCompare={handleToggleSplitCompare}
             crossSectionMode={crossSectionMode}
-            onToggleCrossSectionMode={() => handleSetCrossSectionMode(!crossSectionMode)}
+            onToggleCrossSectionMode={handleToggleCrossSection}
             selectedFeature={selectedFeature}
             onSelectFeature={setSelectedFeature}
             onHoverDetection={setHoveredDetectionId}
@@ -1804,35 +1720,22 @@ export function App() {
             <div className="font-mono text-[11px] opacity-85 truncate">
               {landingVerdict.subtitle}
             </div>
-            {(isLowSafeTerrain || nominalUnsafe || autonomousFailsafe?.active) && (
-              <div className="font-mono text-[11px] font-semibold mt-0.5 space-y-0.5">
-                {autonomousFailsafe?.active && (
-                  <div
-                    className={
-                      autonomousFailsafe.severity === 'critical'
-                        ? 'text-[#ff8b86]'
-                        : 'text-amber-300'
-                    }
-                  >
-                    {autonomousFailsafe.throttleAdvisory}
-                  </div>
-                )}
-                {recommendedZones.length > 0 && (
-                  <div className="text-[#10b981] truncate">
-                    Nearest Safe Pad: {recommendedZones[0].rank} (
-                    {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
-                    {recommendedZones[0].nearestBoulderM !== null
-                      ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
-                      : 'No Boulders Detected'}
-                    )
-                  </div>
-                )}
-                {activeDivertCorridors[0] && (
+            {(isLowSafeTerrain || nominalUnsafe) && recommendedZones.length > 0 && (
+              <div className="font-mono text-[11px] text-[#10b981] font-semibold mt-0.5 space-y-0.5">
+                <div className="truncate">
+                  Nearest Safe Pad: {recommendedZones[0].rank} (
+                  {recommendedZones[0].safePct.toFixed(1)}% Clear •{' '}
+                  {recommendedZones[0].nearestBoulderM !== null
+                    ? `${recommendedZones[0].nearestBoulderM.toFixed(2)} m Boulder Clearance`
+                    : 'No Boulders Detected'}
+                  )
+                </div>
+                {divertCorridors[0] && (
                   <div className="text-[10.5px] text-sky-300 font-medium truncate">
-                    Divert: ΔR {activeDivertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
-                    {activeDivertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
-                    {activeDivertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
-                    {activeDivertCorridors[0].landmarkLock}
+                    Divert: ΔR {divertCorridors[0].deltaRM.toFixed(2)} m · Hdg{' '}
+                    {divertCorridors[0].headingDeg.toFixed(1)}° · Est. Δv{' '}
+                    {divertCorridors[0].deltaVMps.toFixed(2)} m/s · TRN:{' '}
+                    {divertCorridors[0].landmarkLock}
                   </div>
                 )}
               </div>
